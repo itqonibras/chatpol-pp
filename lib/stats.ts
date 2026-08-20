@@ -42,9 +42,11 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   const now=new Date(),period=weeklyPeriodAt(now),scopeHash=String(scopes[0].scope_hash);
   const snapshot=await getCompliance(scopeHash,period);
   if (!snapshot) return demo;
-  const days=await sql`SELECT extract(isodow from occurred_at AT TIME ZONE 'Asia/Jakarta')::int day,count(*)::int count
+  const days=await sql`SELECT
+    extract(isodow from occurred_at AT TIME ZONE 'Asia/Jakarta')::int AS iso_day,
+    count(*)::int AS bubble_count
     FROM message_events WHERE scope_hash=${scopeHash} AND NOT is_unsent AND occurred_at>=${period.start.toISOString()} AND occurred_at<${period.endExclusive.toISOString()}
-    GROUP BY day ORDER BY day`;
+    GROUP BY 1 ORDER BY 1`;
   const previousStart=new Date(period.start.getTime()-7*86400000);
   const totals=await sql`SELECT
     count(*) FILTER(WHERE occurred_at>=${period.start.toISOString()} AND occurred_at<${period.endExclusive.toISOString()})::int current_count,
@@ -54,7 +56,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     (COALESCE(sum(GREATEST(delivery_attempts-1,0)),0)+count(*) FILTER(WHERE was_redelivered AND delivery_attempts=1))::int redelivery_count
     FROM webhook_events WHERE scope_hash=${scopeHash}`;
   const names=["Sen","Sel","Rab","Kam","Jum","Sab","Min"],long=["Senin","Selasa","Rabu","Kamis","Jumat","Sabtu","Minggu"];
-  const byDay=new Map(days.map((d)=>[Number(d.day),Number(d.count)]));
+  const byDay=new Map(days.map((d)=>[Number(d.iso_day),Number(d.bubble_count)]));
   const week=names.map((day,index)=>({day,value:byDay.get(index+1)??0}));
   const max=Math.max(...snapshot.members.map((m)=>m.count),1);
   const leaders=snapshot.members.map((m,index)=>({rank:index+1,name:m.name,count:m.count,share:Math.round(m.count/max*100),color:colors[index%colors.length]}));
