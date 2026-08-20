@@ -24,3 +24,7 @@ test("schema message event tidak memiliki kolom konten",()=>{
   const table=initial.match(/CREATE TABLE IF NOT EXISTS message_events \(([\s\S]*?)\);/i)?.[1]??"";
   assert.doesNotMatch(table,/message_(text|content)|body|payload/i);
 });
+
+test("command tidak diproses ulang untuk message webhook duplikat",()=>{
+  assert.match(webhook,/if \(!inserted\) \{[\s\S]*?duplicate message skipped[\s\S]*?return;[\s\S]*?processCommand/);
+});

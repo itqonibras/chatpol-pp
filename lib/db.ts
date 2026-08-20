@@ -21,6 +21,7 @@ export function db(timeoutMs = DATABASE_TIMEOUT_MS) {
 }
 
 export function isDatabaseTimeout(error: unknown) {
-  const source = error instanceof NeonDbError ? error.sourceError : error;
+  if (!(error instanceof NeonDbError)) return false;
+  const source = error.sourceError;
   return source instanceof Error && (source.name === "TimeoutError" || source.name === "AbortError");
 }

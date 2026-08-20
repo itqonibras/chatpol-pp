@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { db, isDatabaseTimeout } from "@/lib/db";
-import { LineApiError, profileName, replyText, scopeName, type LineSource } from "@/lib/line";
+import { lineFailureCode, profileName, replyText, scopeName, type LineSource } from "@/lib/line";
 import { getCompliance } from "@/lib/compliance";
 import { messageEventKey } from "@/lib/idempotency";
 import { chatpolMessage, personalMessage, rankMessage } from "@/lib/messages";
@@ -21,15 +21,16 @@ type LineEvent = {
   left?: { members?: Array<{type:string;userId?:string}> };
 };
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 
 function rawScopeId(source: LineSource) {
   return sourceId(source);
 }
 
 function safeFailureCode(error: unknown) {
+  const lineCode = lineFailureCode(error);
+  if (lineCode) return lineCode;
   if (isDatabaseTimeout(error)) return "database_timeout";
-  if (error instanceof LineApiError) return `line_http_${error.status}`;
   if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) return "external_timeout";
   return "processing_error";
 }
