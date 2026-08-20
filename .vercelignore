@@ -1,0 +1,12 @@
+.git
+.next
+node_modules
+dist
+.wrangler
+.sites-runtime
+outputs
+work
+coverage
+.env
+.env.local
+*.log

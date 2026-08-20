@@ -1,0 +1,67 @@
+import { db } from "@/lib/db";
+import { complianceStatus, isEnforcedPeriod, WEEKLY_MINIMUM, type WeeklyPeriod } from "@/lib/weekly";
+
+export type MemberCompliance = {
+  userHash: string;
+  name: string;
+  count: number;
+  eligible: boolean;
+  status: "safe" | "pending" | "exempt";
+  eligibleFrom: Date;
+};
+
+export type ComplianceSnapshot = {
+  scopeHash: string;
+  scopeName: string;
+  period: WeeklyPeriod;
+  enforced: boolean;
+  registryComplete: boolean;
+  reportedMemberCount: number | null;
+  members: MemberCompliance[];
+  lastDataAt: Date | null;
+};
+
+export async function getCompliance(scopeHash: string, period: WeeklyPeriod): Promise<ComplianceSnapshot | null> {
+  const sql = db();
+  const scopes = await sql`
+    SELECT display_name,first_enforcement_period_start,registry_complete,member_count_reported
+    FROM scopes WHERE scope_hash=${scopeHash}`;
+  if (!scopes.length) return null;
+  const rows = await sql`
+    SELECT p.user_hash,p.display_name,mm.eligible_from,COALESCE(count(m.message_id),0)::int count
+    FROM member_memberships mm
+    JOIN participants p ON p.scope_hash=mm.scope_hash AND p.user_hash=mm.user_hash
+    LEFT JOIN message_events m ON m.scope_hash=mm.scope_hash AND m.user_hash=mm.user_hash
+      AND NOT m.is_unsent AND m.occurred_at>=${period.start.toISOString()} AND m.occurred_at<${period.endExclusive.toISOString()}
+    WHERE mm.scope_hash=${scopeHash}
+      AND mm.active_from<${period.endExclusive.toISOString()}
+      AND (mm.active_until IS NULL OR mm.active_until>=${period.endExclusive.toISOString()})
+    GROUP BY p.user_hash,p.display_name,mm.eligible_from
+    ORDER BY count DESC,p.display_name ASC`;
+  const enforced = isEnforcedPeriod(period, scopes[0].first_enforcement_period_start as string | null);
+  const members = rows.map((row) => {
+    const count = Number(row.count);
+    const eligibleFrom = new Date(String(row.eligible_from));
+    const eligible = enforced && eligibleFrom.getTime() <= period.start.getTime();
+    return { userHash:String(row.user_hash),name:String(row.display_name),count,eligible,status:complianceStatus(count,eligible),eligibleFrom };
+  });
+  const latest = await sql`
+    SELECT max(occurred_at) last_data_at FROM message_events
+    WHERE scope_hash=${scopeHash} AND occurred_at<${period.endExclusive.toISOString()}`;
+  return {
+    scopeHash,scopeName:String(scopes[0].display_name),period,enforced,
+    registryComplete:Boolean(scopes[0].registry_complete),
+    reportedMemberCount:scopes[0].member_count_reported == null ? null : Number(scopes[0].member_count_reported),
+    members,lastDataAt:latest[0]?.last_data_at ? new Date(String(latest[0].last_data_at)) : null,
+  };
+}
+
+export function complianceTotals(snapshot: ComplianceSnapshot) {
+  const eligible = snapshot.members.filter((member) => member.eligible);
+  return {
+    checked: eligible.length,
+    safe: eligible.filter((member) => member.count >= WEEKLY_MINIMUM),
+    pending: eligible.filter((member) => member.count < WEEKLY_MINIMUM),
+    exempt: snapshot.members.filter((member) => !member.eligible),
+  };
+}
