@@ -3,7 +3,7 @@ import { db, isDatabaseTimeout } from "@/lib/db";
 import { lineFailureCode, profileName, replyText, scopeName, type LineSource } from "@/lib/line";
 import { getCompliance } from "@/lib/compliance";
 import { messageEventKey } from "@/lib/idempotency";
-import { chatpolMessage, personalMessage, rankMessage } from "@/lib/messages";
+import { chatpolMessage, helpMessage, personalMessage, privacyMessage, rankMessage } from "@/lib/messages";
 import { hmacHex, validLineSignature } from "@/lib/privacy";
 import { enrichMemberNames, markMembersLeft, refreshGroupRegistry, registerMembers, sourceId } from "@/lib/registry";
 import { nextFullPeriodStart, weeklyPeriodAt } from "@/lib/weekly";
@@ -195,7 +195,10 @@ async function processCommand(event: LineEvent, scopeHash: string, userHash: str
       if (command === "!rank" || command === "!bubble") await timed("line reply", () => replyText(event.replyToken!, rankMessage(snapshot)));
     }
     if (command === "!privacy") {
-      await timed("line reply", () => replyText(event.replyToken!, "Aku hanya menyimpan waktu, jenis bubble, identitas teknis grup/anggota, dan metadata untuk idempotency serta unsend. Isi teks, foto, sticker, audio, video, dan file tidak disimpan."));
+      await timed("line reply", () => replyText(event.replyToken!, privacyMessage()));
+    }
+    if (command === "!help") {
+      await timed("line reply", () => replyText(event.replyToken!, helpMessage()));
     }
   } catch (error) {
     console.warn(`webhook: optional command failed code=${safeFailureCode(error)}`);
