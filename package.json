@@ -10,7 +10,7 @@
     "build": "next build",
     "vercel-build": "next build",
     "start": "next start",
-    "test": "node --experimental-strip-types --import ./tests/register-alias.mjs --test tests/weekly.test.ts tests/idempotency.test.ts tests/runtime-timeout.test.ts tests/line.test.ts tests/messages.test.ts tests/dashboard-sql.test.mjs tests/schema.test.mjs",
+    "test": "node --experimental-strip-types --import ./tests/register-alias.mjs --test tests/weekly.test.ts tests/idempotency.test.ts tests/runtime-timeout.test.ts tests/line.test.ts tests/messages.test.ts tests/dashboard-sql.test.mjs tests/dashboard-ui.test.mjs tests/schema.test.mjs",
     "lint": "eslint . --ignore-pattern .next"
   },
   "dependencies": {
