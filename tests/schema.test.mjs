@@ -27,4 +27,6 @@ test("schema message event tidak memiliki kolom konten",()=>{
 
 test("command tidak diproses ulang untuk message webhook duplikat",()=>{
   assert.match(webhook,/if \(!inserted\) \{[\s\S]*?duplicate message skipped[\s\S]*?return;[\s\S]*?processCommand/);
+  assert.match(webhook,/ON CONFLICT\(event_id\) DO NOTHING[\s\S]*?first_delivery/);
+  assert.match(webhook,/return countBubble[\s\S]*?first_delivery === true/);
 });

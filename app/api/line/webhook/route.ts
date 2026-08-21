@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { db, isDatabaseTimeout } from "@/lib/db";
 import { lineFailureCode, profileName, replyText, scopeName, type LineSource } from "@/lib/line";
 import { getCompliance } from "@/lib/compliance";
+import { classifyMessage, type ChatpolCommand } from "@/lib/commands";
 import { messageEventKey } from "@/lib/idempotency";
 import { chatpolMessage, helpMessage, personalMessage, privacyMessage, rankMessage } from "@/lib/messages";
 import { hmacHex, validLineSignature } from "@/lib/privacy";
@@ -80,7 +81,7 @@ async function recordDelivery(event: LineEvent, scopeHash: string) {
   ]);
 }
 
-async function recordMessage(event: LineEvent, scopeHash: string, userHash: string) {
+async function recordMessage(event: LineEvent, scopeHash: string, userHash: string, countBubble: boolean) {
   const sql = db();
   const eventTime = new Date(event.timestamp).toISOString();
   const redelivery = Boolean(event.deliveryContext?.isRedelivery);
@@ -102,28 +103,40 @@ async function recordMessage(event: LineEvent, scopeHash: string, userHash: stri
       SELECT ${scopeHash},${userHash},${eventTime},${eligibility},'message-webhook'
       WHERE NOT EXISTS(SELECT 1 FROM member_memberships WHERE scope_hash=${scopeHash} AND user_hash=${userHash} AND active_until IS NULL)
       ON CONFLICT DO NOTHING`,
+    countBubble
+      ? tx`
+        INSERT INTO message_events(message_id,scope_hash,user_hash,message_type,occurred_at)
+        VALUES (${messageEventKey(event.message!.id)},${scopeHash},${userHash},${event.message!.type},${eventTime})
+        ON CONFLICT(message_id) DO NOTHING
+        RETURNING message_id`
+      : tx`SELECT NULL AS message_id WHERE false`,
     tx`
-      INSERT INTO message_events(message_id,scope_hash,user_hash,message_type,occurred_at)
-      VALUES (${messageEventKey(event.message!.id)},${scopeHash},${userHash},${event.message!.type},${eventTime})
-      ON CONFLICT(message_id) DO NOTHING
-      RETURNING message_id`,
-    tx`
-      INSERT INTO webhook_events(
-        event_id,event_type,scope_hash,event_timestamp,last_received_at,
-        delivery_attempts,was_redelivered,processed_at
-      ) VALUES (
-        ${event.webhookEventId},${event.type},${scopeHash},${eventTime},now(),
-        1,${redelivery},now()
+      WITH inserted AS (
+        INSERT INTO webhook_events(
+          event_id,event_type,scope_hash,event_timestamp,last_received_at,
+          delivery_attempts,was_redelivered,processed_at
+        ) VALUES (
+          ${event.webhookEventId},${event.type},${scopeHash},${eventTime},now(),
+          1,${redelivery},now()
+        )
+        ON CONFLICT(event_id) DO NOTHING
+        RETURNING event_id
+      ), updated AS (
+        UPDATE webhook_events SET
+          last_received_at=now(),
+          delivery_attempts=webhook_events.delivery_attempts+1,
+          was_redelivered=webhook_events.was_redelivered OR ${redelivery},
+          processed_at=COALESCE(webhook_events.processed_at,now())
+        WHERE event_id=${event.webhookEventId}
+          AND NOT EXISTS(SELECT 1 FROM inserted)
+        RETURNING event_id
       )
-      ON CONFLICT(event_id) DO UPDATE SET
-        last_received_at=now(),
-        delivery_attempts=webhook_events.delivery_attempts+1,
-        was_redelivered=webhook_events.was_redelivered OR excluded.was_redelivered,
-        processed_at=COALESCE(webhook_events.processed_at,now())
-      RETURNING event_id`,
+      SELECT EXISTS(SELECT 1 FROM inserted) AS first_delivery`,
   ]);
 
-  return results[3].length > 0;
+  return countBubble
+    ? results[3].length > 0
+    : results[4][0]?.first_delivery === true;
 }
 
 async function recordUnsend(event: LineEvent, scopeHash: string, userHash: string) {
@@ -180,9 +193,8 @@ async function enrichNames(source: LineSource, scopeHash: string, userHash: stri
   }
 }
 
-async function processCommand(event: LineEvent, scopeHash: string, userHash: string) {
-  if (!event.replyToken || event.message?.type !== "text") return;
-  const command = event.message.text?.trim().toLowerCase();
+async function processCommand(event: LineEvent, scopeHash: string, userHash: string, command: ChatpolCommand | null) {
+  if (!event.replyToken || !command) return;
   try {
     if (["!chatpol","!saya","!rank","!bubble"].includes(command ?? "")) {
       if (command === "!chatpol" && event.source.type === "group" && event.source.groupId) {
@@ -261,13 +273,14 @@ async function processEvent(event: LineEvent) {
   }
 
   const userHash = await hmacHex(`user:${source.userId}`);
-  const inserted = await timed("db message transaction", () => recordMessage(event, scopeHash, userHash));
+  const classification = classifyMessage(event.message);
+  const inserted = await timed("db message transaction", () => recordMessage(event, scopeHash, userHash, classification.countBubble));
   if (!inserted) {
     console.info("webhook: duplicate message skipped");
     return;
   }
   deferred("name enrichment", () => enrichNames(source, scopeHash, userHash));
-  await timed("command handling", () => processCommand(event, scopeHash, userHash));
+  await timed("command handling", () => processCommand(event, scopeHash, userHash, classification.command));
 }
 
 export async function POST(request: Request) {
