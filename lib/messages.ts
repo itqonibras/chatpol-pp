@@ -4,76 +4,48 @@ import {
   type MemberCompliance,
 } from "@/lib/compliance";
 import {
-  CHATPOL_TIME_ZONE,
   formatDataTimestamp,
   formatPeriod,
-  remainingLabel,
   WEEKLY_MINIMUM,
 } from "@/lib/weekly";
 
 const HEADER = "[🚨 CHATPOL PP]";
 const SAFE_PREVIEW_LIMIT = 3;
 
-const fullDate = new Intl.DateTimeFormat("id-ID", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-  timeZone: CHATPOL_TIME_ZONE,
-});
-
 function dashboardUrl() {
   return process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") || null;
 }
 
-function dashboardSection(label: string) {
-  const url = dashboardUrl();
-  return url ? `\n\n📊 ${label}\n${url}` : "";
-}
-
-function registryNote(snapshot: ComplianceSnapshot) {
-  if (snapshot.registryComplete) return "";
+function registryLine(snapshot: ComplianceSnapshot) {
+  if (snapshot.registryComplete) return null;
 
   const known = snapshot.members.length;
   const reported = snapshot.reportedMemberCount;
 
-  return `\n\nCatatan registry:\n${known}${
+  return `- Baru ${known}${
     reported == null ? "" : ` dari ${reported}`
-  } anggota diketahui. Daftar anggota LINE belum lengkap.`;
+  } anggota terdata di grup.`;
 }
 
-function observationNote(snapshot: ComplianceSnapshot) {
-  if (snapshot.enforced) return "";
-
-  return [
-    "",
-    "",
-    "Catatan:",
-    "Periode ini masih observasi karena Chatpol PP mulai memantau di tengah minggu.",
-    "Data tetap dihitung, tetapi belum digunakan untuk penindakan.",
-  ].join("\n");
+function notesSection(lines: Array<string | null>) {
+  const valid = lines.filter((line): line is string => Boolean(line));
+  if (!valid.length) return "";
+  return `\n\nCatatan:\n${valid.join("\n")}`;
 }
 
-function personalObservationNote(member: MemberCompliance) {
-  if (member.eligible) return "";
-
-  return [
-    "",
-    "",
-    "Catatan:",
-    "Kamu masih dalam periode observasi.",
-    "Data tetap dihitung, tetapi belum digunakan untuk penindakan.",
-  ].join("\n");
+function detailSection() {
+  const url = dashboardUrl();
+  return url ? `\n\nDetail: ${url}` : "";
 }
 
-function memberLines(members: MemberCompliance[], limit?: number) {
-  const shown = limit == null ? members : members.slice(0, limit);
+function safePreviewLines(members: MemberCompliance[]) {
+  if (!members.length) return "Belum ada";
+
+  const shown = members.slice(0, SAFE_PREVIEW_LIMIT);
   const remainder = members.length - shown.length;
+  const list = shown.map((member) => `${member.name} (${member.count})`).join(", ");
 
-  return [
-    ...shown.map((member) => `${member.name} — ${member.count}`),
-    ...(remainder > 0 ? [`... dan ${remainder} lainnya`] : []),
-  ].join("\n");
+  return remainder > 0 ? `${list}... +${remainder} lainnya` : list;
 }
 
 function mostAndLeast(snapshot: ComplianceSnapshot) {
@@ -84,8 +56,8 @@ function mostAndLeast(snapshot: ComplianceSnapshot) {
   )[0];
 
   return {
-    most: most ? `${most.name} — ${most.count}` : "Belum ada data",
-    least: least ? `${least.name} — ${least.count}` : "Belum ada data",
+    most: most ? `${most.name} (${most.count})` : "Belum ada data",
+    least: least ? `${least.name} (${least.count})` : "Belum ada data",
   };
 }
 
@@ -116,56 +88,42 @@ export function chatpolMessage(
 ) {
   const visual = visualCompliance(snapshot);
 
-  const safe = visual.safe.length
-    ? memberLines(visual.safe, SAFE_PREVIEW_LIMIT)
-    : "Belum ada";
-
   const pending = visual.pending.length
     ? visual.pending
         .map(
           (member) =>
-            `${member.name} — ${member.count} · kurang ${
+            `${member.name} (${member.count}, kurang ${
               WEEKLY_MINIMUM - member.count
-            }`,
+            })`,
         )
         .join("\n")
-    : "Tidak ada";
+    : "Semua aman";
 
   const leaders = mostAndLeast(snapshot);
+  const observationLine = snapshot.enforced
+    ? null
+    : "- Masih masa observasi (mulai di tengah minggu), belum ada penindakan.";
+
+  const footerLines = [
+    ...(dashboardUrl() ? [`Detail: ${dashboardUrl()}`] : []),
+    `Update: ${formatDataTimestamp(snapshot.lastDataAt ?? now)}`,
+  ];
 
   return (
     [
       HEADER,
-      "Operasi Ketertiban Grup",
-      "",
-      "Periode",
       formatPeriod(snapshot.period),
-      "Senin 00:00 – Minggu 23:59 WIB",
       "",
-      "Batas wajib",
-      `${WEEKLY_MINIMUM} bubble / minggu`,
+      `Aman (${visual.safe.length}):`,
+      safePreviewLines(visual.safe),
       "",
-      `🟢 AMAN — ${visual.safe.length} warga`,
-      safe,
-      "",
-      `⚠️ BELUM MEMENUHI — ${visual.pending.length} warga`,
+      `Belum aman (${visual.pending.length}):`,
       pending,
       "",
-      "👑 Paling Berisik",
-      leaders.most,
-      "",
-      "💀 Paling Sepi",
-      leaders.least,
-      "",
-      "⏳ Sisa waktu",
-      remainingLabel(now, snapshot.period.endExclusive),
-      "",
-      "Data sampai",
-      formatDataTimestamp(snapshot.lastDataAt ?? now),
+      `Teraktif: ${leaders.most} | Tersepi: ${leaders.least}`,
     ].join("\n") +
-    observationNote(snapshot) +
-    registryNote(snapshot) +
-    dashboardSection("Dashboard lengkap")
+    notesSection([observationLine, registryLine(snapshot)]) +
+    `\n\n${footerLines.join("\n")}`
   );
 }
 
@@ -178,120 +136,51 @@ export function personalMessage(
   if (!member) {
     return [
       HEADER,
-      "Pemeriksaan Warga",
       "",
       "Data anggota belum ditemukan.",
       "Kirim satu bubble lalu coba lagi.",
     ].join("\n");
   }
 
-  const lines = [
-    HEADER,
-    "Pemeriksaan Warga",
-    "",
-    member.name,
-    formatPeriod(snapshot.period),
-    "",
-    `${member.count} / ${WEEKLY_MINIMUM} bubble`,
-    "",
-  ];
-
-  if (member.count >= WEEKLY_MINIMUM) {
-    lines.push(
-      "🟢 AMAN",
-      "Kewajiban minggu ini telah dipenuhi.",
-      "",
-      `Surplus: +${member.count - WEEKLY_MINIMUM} bubble`,
-    );
-  } else {
-    lines.push(
-      "⚠️ BELUM MEMENUHI",
-      `Kurang ${WEEKLY_MINIMUM - member.count} bubble.`,
-      "",
-      "Batas waktu:",
-      `${fullDate.format(snapshot.period.endInclusive)} 23:59 WIB`,
-    );
-  }
-
-  return lines.join("\n") + personalObservationNote(member);
-}
-
-export function rankMessage(snapshot: ComplianceSnapshot) {
-  const medals = ["🥇", "🥈", "🥉"];
-
-  const ranking = snapshot.members.length
-    ? snapshot.members.map(
-        (member, index) =>
-          `${medals[index] ?? `${index + 1}.`} ${member.name} — ${member.count}`,
-      )
-    : ["Belum ada anggota yang tercatat minggu ini."];
-
-  const total = snapshot.members.reduce(
-    (sum, member) => sum + member.count,
-    0,
-  );
+  const status = member.count >= WEEKLY_MINIMUM ? "Aman." : "Belum aman.";
 
   return [
     HEADER,
-    "Ranking Mingguan",
     "",
+    `Nama: ${member.name} (${member.count}/${WEEKLY_MINIMUM})`,
+    `Status: ${status}`,
+  ].join("\n");
+}
+
+export function rankMessage(
+  snapshot: ComplianceSnapshot,
+  now = new Date(),
+) {
+  const ranking = snapshot.members.length
+    ? snapshot.members.map(
+        (member, index) => `${index + 1}. ${member.name}: ${member.count}`,
+      )
+    : ["Belum ada aktivitas tercatat minggu ini."];
+
+  return [
+    "[🚨 CHATPOL PP Ranking]",
     formatPeriod(snapshot.period),
     "",
     ...ranking,
     "",
-    `Total grup: ${total} bubble`,
-  ].join("\n");
-}
-
-export function privacyMessage() {
-  return [
-    HEADER,
-    "Privasi",
-    "",
-    "Yang disimpan:",
-    "• waktu pesan",
-    "• jenis bubble",
-    "• identitas teknis grup/anggota",
-    "• metadata idempotency & unsend",
-    "",
-    "Yang tidak disimpan:",
-    "• isi teks",
-    "• foto",
-    "• sticker",
-    "• audio",
-    "• video",
-    "• file",
-    "",
-    "Chatpol PP menghitung aktivitas,",
-    "bukan membaca percakapan.",
+    `Update: ${formatDataTimestamp(snapshot.lastDataAt ?? now)}`,
   ].join("\n");
 }
 
 export function helpMessage() {
   return [
-    HEADER,
-    "Daftar Perintah",
+    "[🚨 CHATPOL PP Help]",
+    "!chatpol : Cek status grup minggu ini",
+    "!saya    : Cek jumlah bubble kamu",
+    "!rank    : Lihat urutan keaktifan grup",
+    "!help    : Daftar perintah ini",
     "",
-    "!chatpol",
-    "Status ketertiban grup minggu ini.",
-    "",
-    "!saya",
-    "Cek progres bubble kamu.",
-    "",
-    "!rank",
-    "Lihat ranking minggu berjalan.",
-    "",
-    "!privacy",
-    "Lihat data yang disimpan Chatpol PP.",
-    "",
-    "!help",
-    "Tampilkan daftar perintah.",
-    "",
-    "Periode audit:",
-    "Senin 00:00 – Minggu 23:59 WIB",
-    "",
-    "Batas wajib:",
-    `${WEEKLY_MINIMUM} bubble / minggu`,
+    `Aturan: minimal ${WEEKLY_MINIMUM} bubble/minggu (Senin 00:00 - Minggu 23:59 WIB).`,
   ].join("\n");
 }
 
@@ -305,61 +194,31 @@ export function weeklyReportMessage(snapshot: ComplianceSnapshot) {
    */
   const totals = complianceTotals(snapshot);
   const violators = totals.pending;
-  const leaders = mostAndLeast(snapshot);
+  const most = snapshot.members[0];
 
-  const summary = [
-    HEADER,
-    "HASIL OPERASI MINGGUAN",
-    "",
-    "Periode",
-    formatPeriod(snapshot.period),
-    "",
-    `👮 Diperiksa: ${totals.checked} warga`,
-    `🟢 Aman: ${totals.safe.length}`,
-    `🔴 Pelanggar: ${violators.length}`,
-  ];
+  const mostActive = most
+    ? `${most.name} (${most.count}/${WEEKLY_MINIMUM})`
+    : "Belum ada data";
 
-  if (violators.length) {
-    summary.push(
-      "",
-      "🔴 DAFTAR PELANGGAR",
-      "",
-      violators
-        .map(
-          (member, index) =>
-            `${index + 1}. ${member.name} — ${
-              member.count
-            } / ${WEEKLY_MINIMUM}\n   Kekurangan: ${
-              WEEKLY_MINIMUM - member.count
-            }`,
-        )
-        .join("\n\n"),
-    );
-  } else {
-    summary.push("", "🟢 Seluruh warga memenuhi kewajiban minggu ini.");
-  }
-
-  summary.push(
-    "",
-    "👑 Paling Berisik",
-    leaders.most,
-    "",
-    "💀 Paling Sepi",
-    leaders.least,
-  );
-
-  if (violators.length) {
-    summary.push(
-      "",
-      "📜 PUTUSAN",
-      `${violators.length} warga diserahkan kepada grup`,
-      "untuk menerima sanksi.",
-    );
-  }
+  const violatorLines = violators.length
+    ? violators.map(
+        (member, index) =>
+          `${index + 1}. ${member.name} (${member.count}/${WEEKLY_MINIMUM})`,
+      )
+    : ["Tidak ada (semua aman)."];
 
   return (
-    summary.join("\n") +
-    registryNote(snapshot) +
-    dashboardSection("Lihat laporan lengkap")
+    [
+      "[🚨 CHATPOL PP Report]",
+      formatPeriod(snapshot.period),
+      "",
+      "Paling Aktif:",
+      mostActive,
+      "",
+      "Pelanggar:",
+      ...violatorLines,
+    ].join("\n") +
+    notesSection([registryLine(snapshot)]) +
+    detailSection()
   );
 }

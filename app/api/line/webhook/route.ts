@@ -4,7 +4,7 @@ import { lineFailureCode, profileName, replyText, scopeName, type LineSource } f
 import { getCompliance } from "@/lib/compliance";
 import { classifyMessage, type ChatpolCommand } from "@/lib/commands";
 import { messageEventKey } from "@/lib/idempotency";
-import { chatpolMessage, helpMessage, personalMessage, privacyMessage, rankMessage } from "@/lib/messages";
+import { chatpolMessage, helpMessage, personalMessage, rankMessage } from "@/lib/messages";
 import { hmacHex, validLineSignature } from "@/lib/privacy";
 import { enrichMemberNames, markMembersLeft, refreshGroupRegistry, registerMembers, sourceId } from "@/lib/registry";
 import { nextFullPeriodStart, weeklyPeriodAt } from "@/lib/weekly";
@@ -205,9 +205,6 @@ async function processCommand(event: LineEvent, scopeHash: string, userHash: str
       if (command === "!chatpol") await timed("line reply", () => replyText(event.replyToken!, chatpolMessage(snapshot)));
       if (command === "!saya") await timed("line reply", () => replyText(event.replyToken!, personalMessage(snapshot,userHash)));
       if (command === "!rank" || command === "!bubble") await timed("line reply", () => replyText(event.replyToken!, rankMessage(snapshot)));
-    }
-    if (command === "!privacy") {
-      await timed("line reply", () => replyText(event.replyToken!, privacyMessage()));
     }
     if (command === "!help") {
       await timed("line reply", () => replyText(event.replyToken!, helpMessage()));

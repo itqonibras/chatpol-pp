@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import type { ComplianceSnapshot, MemberCompliance } from "../lib/compliance.ts";
 import {
-  chatpolMessage, helpMessage, personalMessage, privacyMessage, rankMessage, weeklyReportMessage,
+  chatpolMessage, helpMessage, personalMessage, rankMessage, weeklyReportMessage,
 } from "../lib/messages.ts";
 import { weeklyPeriodAt } from "../lib/weekly.ts";
 
@@ -28,80 +28,72 @@ test.afterEach(()=>{
   else process.env.NEXT_PUBLIC_APP_URL=originalUrl;
 });
 
-test("!chatpol normal memakai format compliance dan dashboard dari env",()=>{
+test("!chatpol normal memakai format ringkas dan dashboard dari env",()=>{
   process.env.NEXT_PUBLIC_APP_URL=" https://chatpol-pp.vercel.app/ ";
   const output=chatpolMessage(snapshot(),new Date("2026-08-20T00:00:00Z"));
-  assert.match(output,/^\[🚨 CHATPOL PP\]\nOperasi Ketertiban Grup/);
-  assert.match(output,/🟢 AMAN — 2 warga/);
-  assert.match(output,/⚠️ BELUM MEMENUHI — 2 warga/);
-  assert.match(output,/fauzan — 7 · kurang 3/);
-  assert.match(output,/https:\/\/chatpol-pp\.vercel\.app$/);
-  assert.doesNotMatch(output,/EXEMPT/);
+  assert.match(output,/^\[🚨 CHATPOL PP\]\n/);
+  assert.match(output,/Aman \(2\):\nnibras \(18\), rafli \(13\)/);
+  assert.match(output,/Belum aman \(2\):\nfauzan \(7, kurang 3\)\nfaiz \(2, kurang 8\)/);
+  assert.match(output,/Teraktif: nibras \(18\) \| Tersepi: faiz \(2\)/);
+  assert.match(output,/Detail: https:\/\/chatpol-pp\.vercel\.app\nUpdate: /);
+  assert.doesNotMatch(output,/Catatan:/);
 });
 
-test("!chatpol observation tidak menyebut pelanggar",()=>{
+test("!chatpol observation dan registry tidak lengkap menampilkan catatan",()=>{
   const observed=members.map((member)=>({...member,eligible:false,status:"exempt" as const,eligibleFrom:period.endExclusive}));
-  const output=chatpolMessage(snapshot({enforced:false,members:observed}));
-  assert.match(output,/🟡 PERIODE OBSERVASI/);
-  assert.match(output,/Mulai penindakan:/);
-  assert.doesNotMatch(output,/PELANGGAR/);
-  assert.doesNotMatch(output,/BELUM MEMENUHI/);
+  const output=chatpolMessage(snapshot({enforced:false,registryComplete:false,reportedMemberCount:10,members:observed}));
+  assert.match(output,/Catatan:\n- Masih masa observasi \(mulai di tengah minggu\), belum ada penindakan\.\n- Baru 4 dari 10 anggota terdata di grup\./);
 });
 
-test("!saya membedakan belum memenuhi, aman, dan observasi",()=>{
+test("!saya membedakan belum ditemukan, belum aman, dan aman",()=>{
+  const missing=personalMessage(snapshot(),"missing");
+  assert.match(missing,/^\[🚨 CHATPOL PP\]\n\nData anggota belum ditemukan\.\nKirim satu bubble lalu coba lagi\.$/);
   const pending=personalMessage(snapshot(),"u");
-  assert.match(pending,/^\[🚨 CHATPOL PP\]\nPemeriksaan Warga/);
-  assert.match(pending,/7 \/ 10 bubble[\s\S]*BELUM MEMENUHI[\s\S]*Kurang 3 bubble/);
+  assert.match(pending,/^\[🚨 CHATPOL PP\]\n\nNama: fauzan \(7\/10\)\nStatus: Belum aman\.$/);
   const safe=personalMessage(snapshot(),"n");
-  assert.match(safe,/18 \/ 10 bubble[\s\S]*🟢 AMAN[\s\S]*Surplus: \+8 bubble/);
-  const observedMember={...members[2],eligible:false,status:"exempt" as const,eligibleFrom:period.endExclusive};
-  const observed=personalMessage(snapshot({members:[observedMember]}),"u");
-  assert.match(observed,/🟡 OBSERVASI[\s\S]*Mulai berlaku:/);
-  assert.doesNotMatch(observed,/https?:\/\//);
+  assert.match(safe,/^\[🚨 CHATPOL PP\]\n\nNama: nibras \(18\/10\)\nStatus: Aman\.$/);
+  assert.doesNotMatch(safe,/https?:\/\//);
 });
 
-test("!rank memakai medal, total, dan tanpa dashboard",()=>{
+test("!rank memakai format bernomor, update, dan tanpa dashboard",()=>{
   const output=rankMessage(snapshot());
-  assert.match(output,/^\[🚨 CHATPOL PP\]\nRanking Mingguan/);
-  assert.match(output,/🥇 nibras — 18/);
-  assert.match(output,/4\. faiz — 2/);
-  assert.match(output,/Total grup: 40 bubble/);
+  assert.match(output,/^\[🚨 CHATPOL PP Ranking\]\n/);
+  assert.match(output,/1\. nibras: 18\n2\. rafli: 13\n3\. fauzan: 7\n4\. faiz: 2/);
+  assert.match(output,/\nUpdate: /);
   assert.doesNotMatch(output,/https?:\/\//);
 });
 
-test("!privacy dan !help konsisten serta tanpa dashboard",()=>{
-  const privacy=privacyMessage();
-  assert.match(privacy,/^\[🚨 CHATPOL PP\]\nPrivasi/);
-  assert.match(privacy,/Yang tidak disimpan:[\s\S]*• isi teks/);
-  assert.doesNotMatch(privacy,/https?:\/\//);
+test("!help konsisten tanpa !privacy dan tanpa dashboard",async()=>{
   const help=helpMessage();
-  assert.match(help,/^\[🚨 CHATPOL PP\]\nDaftar Perintah/);
-  for (const command of ["!chatpol","!saya","!rank","!privacy","!help"]) assert.match(help,new RegExp(command.replace("!","\\!")));
+  assert.match(help,/^\[🚨 CHATPOL PP Help\]\n/);
+  for (const command of ["!chatpol","!saya","!rank","!help"]) assert.match(help,new RegExp(command.replace("!","\\!")));
+  assert.doesNotMatch(help,/!privacy/);
   assert.doesNotMatch(help,/!bubble/);
   assert.doesNotMatch(help,/https?:\/\//);
+  const route=await readFile(new URL("../app/api/line/webhook/route.ts",import.meta.url),"utf8");
+  assert.doesNotMatch(route,/!privacy/);
 });
 
-test("weekly report dengan pelanggar memiliki putusan dan dashboard",()=>{
+test("weekly report dengan pelanggar memiliki paling aktif, pelanggar, dan detail",()=>{
   process.env.NEXT_PUBLIC_APP_URL="https://chatpol-pp.vercel.app/";
   const output=weeklyReportMessage(snapshot());
-  assert.match(output,/^\[🚨 CHATPOL PP\]\nHASIL OPERASI MINGGUAN/);
-  assert.match(output,/🔴 DAFTAR PELANGGAR/);
-  assert.match(output,/📜 PUTUSAN/);
-  assert.match(output,/https:\/\/chatpol-pp\.vercel\.app$/);
+  assert.match(output,/^\[🚨 CHATPOL PP Report\]\n/);
+  assert.match(output,/Paling Aktif:\nnibras \(18\/10\)/);
+  assert.match(output,/Pelanggar:\n1\. fauzan \(7\/10\)\n2\. faiz \(2\/10\)/);
+  assert.match(output,/Detail: https:\/\/chatpol-pp\.vercel\.app$/);
 });
 
-test("weekly report tanpa pelanggar tidak membuat daftar atau putusan palsu",()=>{
+test("weekly report tanpa pelanggar tidak membuat pelanggar palsu",()=>{
   const safeMembers=members.slice(0,2);
   const output=weeklyReportMessage(snapshot({members:safeMembers,reportedMemberCount:2}));
-  assert.match(output,/🟢 Seluruh warga memenuhi kewajiban minggu ini\./);
-  assert.doesNotMatch(output,/DAFTAR PELANGGAR/);
-  assert.doesNotMatch(output,/PUTUSAN/);
+  assert.match(output,/Pelanggar:\nTidak ada \(semua aman\)\./);
+  assert.doesNotMatch(output,/Catatan:/);
 });
 
 test("dashboard section dihilangkan jika env tidak tersedia dan parser memuat !help",async()=>{
   delete process.env.NEXT_PUBLIC_APP_URL;
-  assert.doesNotMatch(chatpolMessage(snapshot()),/📊 Dashboard lengkap/);
-  assert.doesNotMatch(weeklyReportMessage(snapshot()),/📊 Lihat laporan lengkap/);
+  assert.doesNotMatch(chatpolMessage(snapshot()),/Detail:/);
+  assert.doesNotMatch(weeklyReportMessage(snapshot()),/Detail:/);
   const route=await readFile(new URL("../app/api/line/webhook/route.ts",import.meta.url),"utf8");
   assert.match(route,/command === "!help"/);
   assert.match(route,/helpMessage\(\)/);
