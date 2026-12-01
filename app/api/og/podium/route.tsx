@@ -2,10 +2,21 @@ import { ImageResponse } from "next/og";
 import { getCompliance, type MemberCompliance } from "@/lib/compliance";
 import { hasDatabase } from "@/lib/db";
 import { loadOgFonts } from "@/lib/og-fonts";
+import {
+  parsePodiumConfig,
+  type PodiumDebugLayer,
+  type PodiumLayoutConfig,
+} from "@/lib/podium-config";
 import { formatPeriod, previousWeeklyPeriod, rollingLast7Days, weeklyPeriodAt } from "@/lib/weekly";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const DEMO_MEMBERS: MemberCompliance[] = [
+  { userHash: "1", name: "Nibras", pictureUrl: null, count: 27, eligible: true, status: "safe", eligibleFrom: new Date(0) },
+  { userHash: "2", name: "Kiki", pictureUrl: null, count: 19, eligible: true, status: "safe", eligibleFrom: new Date(0) },
+  { userHash: "3", name: "Rafli", pictureUrl: null, count: 14, eligible: true, status: "safe", eligibleFrom: new Date(0) },
+];
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -26,6 +37,23 @@ function resolvePeriod(weekParam: string | null) {
   return previousWeeklyPeriod(new Date());
 }
 
+function parseDebugLayer(raw: string | null): PodiumDebugLayer {
+  if (!raw || raw === "0" || raw === "none") return "none";
+  if (raw === "1" || raw === "all") return "all";
+  if (["header", "crown", "avatar", "hands", "feet", "pedestal"].includes(raw)) {
+    return raw as PodiumDebugLayer;
+  }
+  return "none";
+}
+
+function debugOutline(debugLayer: PodiumDebugLayer, layer: Exclude<PodiumDebugLayer, "all" | "none">, color: string) {
+  if (debugLayer !== "all" && debugLayer !== layer) return {};
+  return {
+    outline: `2px dashed ${color}`,
+    outlineOffset: "2px",
+  };
+}
+
 function PodiumSlot({
   rank,
   member,
@@ -34,6 +62,8 @@ function PodiumSlot({
   rankColor,
   limbColor,
   backLimbColor,
+  config,
+  debugLayer,
 }: {
   rank: 1 | 2 | 3;
   member?: MemberCompliance;
@@ -42,9 +72,23 @@ function PodiumSlot({
   rankColor: string;
   limbColor: string;
   backLimbColor: string;
+  config: PodiumLayoutConfig;
+  debugLayer: PodiumDebugLayer;
 }) {
   const isFirst = rank === 1;
-  const avatarSize = isFirst ? 132 : 108;
+  const scale = (isFirst ? config.mascot1Scale : config.mascotOtherScale) / 100;
+
+  // Base mascot geometry scaled proportionally as one cohesive unit
+  const avatarSize = Math.round((isFirst ? 132 : 108) * scale);
+  const crownWidth = Math.round(52 * scale);
+  const crownHeight = Math.round(32 * scale);
+  const crownGap = Math.round(4 * scale);
+  const handWidth = Math.round(28 * scale);
+  const handHeight = Math.round(24 * scale);
+  const footWidth = Math.round(34 * scale);
+  const footHeight = Math.round(18 * scale);
+  const footGap = Math.round(24 * scale);
+  const footMarginTop = Math.round(10 * scale);
 
   if (!member) {
     return (
@@ -53,7 +97,7 @@ function PodiumSlot({
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          width: "260px",
+          width: `${config.slotWidth}px`,
           opacity: 0.45,
         }}
       >
@@ -62,17 +106,36 @@ function PodiumSlot({
             width: "100%",
             height: `${pedestalHeight}px`,
             backgroundColor: pedestalBg,
-            borderTopLeftRadius: "20px",
-            borderTopRightRadius: "20px",
+            borderTopLeftRadius: `${config.pedestalRadius}px`,
+            borderTopRightRadius: `${config.pedestalRadius}px`,
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
             color: "#cbb4b9",
+            ...debugOutline(debugLayer, "pedestal", "#f59e0b"),
           }}
         >
-          <span style={{ fontSize: 32, fontWeight: 700 }}>#{rank}</span>
-          <span style={{ fontSize: 18, marginTop: "6px" }}>Belum ada</span>
+          {config.showRank ? (
+            <span
+              style={{
+                fontSize: config.rankSize,
+                fontWeight: config.rankWeight,
+                fontFamily: config.rankFont,
+              }}
+            >
+              #{rank}
+            </span>
+          ) : null}
+          <span
+            style={{
+              fontSize: config.countSize,
+              marginTop: "6px",
+              fontFamily: "Plus Jakarta Sans",
+            }}
+          >
+            Belum ada
+          </span>
         </div>
       </div>
     );
@@ -84,132 +147,160 @@ function PodiumSlot({
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        width: "260px",
+        width: `${config.slotWidth}px`,
       }}
     >
-      {/* Crown for #1 */}
-      {isFirst ? (
-        <svg
-          width="52"
-          height="32"
-          viewBox="0 0 64 38"
-          style={{ marginBottom: "4px" }}
-        >
-          <path d="M8 34L12 10L24 22L32 6L40 22L52 10L56 34H8Z" fill="#E0B45A" />
-        </svg>
-      ) : (
-        <div style={{ height: "36px", display: "flex" }} />
-      )}
-
-      {/* Kirby circular avatar + round hands */}
+      {/* Entire Mascot Unit (scaled proportionally + vertical offset) */}
       <div
         style={{
           display: "flex",
+          flexDirection: "column",
           alignItems: "center",
-          justifyContent: "center",
-          position: "relative",
-          width: `${avatarSize + 36}px`,
-          height: `${avatarSize}px`,
+          transform: `translateY(${config.mascotOffsetY}px)`,
         }}
       >
-        {/* Left round hand behind */}
-        <div
-          style={{
-            position: "absolute",
-            left: "4px",
-            top: `${Math.round(avatarSize * 0.56)}px`,
-            width: "28px",
-            height: "24px",
-            borderRadius: "999px",
-            backgroundColor: backLimbColor,
-            display: "flex",
-          }}
-        />
+        {/* Crown for #1 */}
+        {isFirst && config.showCrown ? (
+          <div
+            style={{
+              display: "flex",
+              marginBottom: `${crownGap}px`,
+              transform: `translate(${config.crownOffsetX}px, ${config.crownOffsetY}px)`,
+              ...debugOutline(debugLayer, "crown", "#facc15"),
+            }}
+          >
+            <svg width={crownWidth} height={crownHeight} viewBox="0 0 64 38">
+              <path d="M8 34L12 10L24 22L32 6L40 22L52 10L56 34H8Z" fill="#E0B45A" />
+            </svg>
+          </div>
+        ) : (
+          <div
+            style={{
+              height: config.showCrown ? `${crownHeight + crownGap}px` : "0px",
+              display: "flex",
+            }}
+          />
+        )}
 
-        {/* Circular Avatar */}
+        {/* Kirby circular avatar + round hands */}
         <div
           style={{
-            width: `${avatarSize}px`,
-            height: `${avatarSize}px`,
-            borderRadius: "999px",
-            backgroundColor: "#31121b",
-            overflow: "hidden",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             position: "relative",
+            width: `${avatarSize + (config.showHands ? handWidth + 8 : 0)}px`,
+            height: `${avatarSize}px`,
+            ...debugOutline(debugLayer, "hands", "#ec4899"),
           }}
         >
-          {member.pictureUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={member.pictureUrl}
-              alt={member.name}
-              width={avatarSize}
-              height={avatarSize}
+          {/* Left round hand behind */}
+          {config.showHands ? (
+            <div
               style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
+                position: "absolute",
+                left: `${2 - config.handsOffsetX}px`,
+                top: `${Math.round(avatarSize * 0.56) + config.handsOffsetY}px`,
+                width: `${handWidth}px`,
+                height: `${handHeight}px`,
+                borderRadius: "999px",
+                backgroundColor: backLimbColor,
+                display: "flex",
               }}
             />
-          ) : (
-            <span
+          ) : null}
+
+          {/* Circular Avatar */}
+          <div
+            style={{
+              width: `${avatarSize}px`,
+              height: `${avatarSize}px`,
+              borderRadius: "999px",
+              backgroundColor: "#31121b",
+              overflow: "hidden",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              position: "relative",
+              ...debugOutline(debugLayer, "avatar", "#38bdf8"),
+            }}
+          >
+            {member.pictureUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={member.pictureUrl}
+                alt={member.name}
+                width={avatarSize}
+                height={avatarSize}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                }}
+              />
+            ) : (
+              <span
+                style={{
+                  fontSize: Math.round(avatarSize * 0.28),
+                  fontWeight: 700,
+                  color: "#faf3ea",
+                  fontFamily: "Plus Jakarta Sans",
+                }}
+              >
+                {initials(member.name)}
+              </span>
+            )}
+          </div>
+
+          {/* Right round hand in front */}
+          {config.showHands ? (
+            <div
               style={{
-                fontSize: isFirst ? 36 : 30,
-                fontWeight: 700,
-                color: "#faf3ea",
-                fontFamily: "Plus Jakarta Sans",
+                position: "absolute",
+                right: `${2 - config.handsOffsetX}px`,
+                top: `${Math.round(avatarSize * 0.58) + config.handsOffsetY}px`,
+                width: `${handWidth}px`,
+                height: `${handHeight}px`,
+                borderRadius: "999px",
+                backgroundColor: limbColor,
+                display: "flex",
               }}
-            >
-              {initials(member.name)}
-            </span>
-          )}
+            />
+          ) : null}
         </div>
 
-        {/* Right round hand in front */}
-        <div
-          style={{
-            position: "absolute",
-            right: "6px",
-            top: `${Math.round(avatarSize * 0.58)}px`,
-            width: "28px",
-            height: "24px",
-            borderRadius: "999px",
-            backgroundColor: limbColor,
-            display: "flex",
-          }}
-        />
-      </div>
-
-      {/* Round Kirby feet planted on podium (slightly separated from body) */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-end",
-          justifyContent: "center",
-          gap: "24px",
-          marginTop: "10px",
-        }}
-      >
-        <div
-          style={{
-            width: "34px",
-            height: "18px",
-            borderRadius: "999px",
-            backgroundColor: backLimbColor,
-            display: "flex",
-          }}
-        />
-        <div
-          style={{
-            width: "34px",
-            height: "18px",
-            borderRadius: "999px",
-            backgroundColor: limbColor,
-            display: "flex",
-          }}
-        />
+        {/* Round Kirby feet planted on podium */}
+        {config.showFeet ? (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "center",
+              gap: `${footGap}px`,
+              marginTop: `${Math.max(0, footMarginTop + config.feetOffsetY)}px`,
+              ...debugOutline(debugLayer, "feet", "#4ade80"),
+            }}
+          >
+            <div
+              style={{
+                width: `${footWidth}px`,
+                height: `${footHeight}px`,
+                borderRadius: "999px",
+                backgroundColor: backLimbColor,
+                display: "flex",
+              }}
+            />
+            <div
+              style={{
+                width: `${footWidth}px`,
+                height: `${footHeight}px`,
+                borderRadius: "999px",
+                backgroundColor: limbColor,
+                display: "flex",
+              }}
+            />
+          </div>
+        ) : null}
       </div>
 
       {/* Pedestal */}
@@ -218,24 +309,31 @@ function PodiumSlot({
           width: "100%",
           height: `${pedestalHeight}px`,
           backgroundColor: pedestalBg,
-          borderTopLeftRadius: "20px",
-          borderTopRightRadius: "20px",
-          padding: "22px 18px",
+          borderTopLeftRadius: `${config.pedestalRadius}px`,
+          borderTopRightRadius: `${config.pedestalRadius}px`,
+          padding: `${config.pedestalPaddingY}px 18px`,
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "space-between",
+          ...debugOutline(debugLayer, "pedestal", "#f59e0b"),
         }}
       >
-        <span
-          style={{
-            fontSize: 34,
-            fontWeight: 700,
-            color: rankColor,
-          }}
-        >
-          #{rank}
-        </span>
+        {config.showRank ? (
+          <span
+            style={{
+              fontSize: config.rankSize,
+              fontWeight: config.rankWeight,
+              fontFamily: config.rankFont,
+              color: rankColor,
+              transform: `translateY(${config.rankOffsetY}px)`,
+            }}
+          >
+            #{rank}
+          </span>
+        ) : (
+          <div style={{ display: "flex" }} />
+        )}
         <div
           style={{
             display: "flex",
@@ -243,31 +341,37 @@ function PodiumSlot({
             alignItems: "center",
             gap: "4px",
             width: "100%",
+            transform: `translateY(${config.nameGroupOffsetY}px)`,
           }}
         >
-          <span
-            style={{
-              fontSize: 24,
-              fontWeight: 700,
-              color: "#faf3ea",
-              fontFamily: "Plus Jakarta Sans",
-              maxWidth: "220px",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {member.name}
-          </span>
-          <span
-            style={{
-              fontSize: 18,
-              color: "#cbb4b9",
-              fontFamily: "Plus Jakarta Sans",
-            }}
-          >
-            {member.count} pesan
-          </span>
+          {config.showName ? (
+            <span
+              style={{
+                fontSize: config.nameSize,
+                fontWeight: config.nameWeight,
+                fontFamily: config.nameFont,
+                color: "#faf3ea",
+                maxWidth: `${Math.max(100, config.slotWidth - 36)}px`,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {member.name}
+            </span>
+          ) : null}
+          {config.showCount ? (
+            <span
+              style={{
+                fontSize: config.countSize,
+                fontWeight: config.countWeight,
+                color: "#cbb4b9",
+                fontFamily: "Plus Jakarta Sans",
+              }}
+            >
+              {member.count} pesan
+            </span>
+          ) : null}
         </div>
       </div>
     </div>
@@ -277,10 +381,13 @@ function PodiumSlot({
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const scopeHash = searchParams.get("scope")?.trim() || null;
+  const isDemo = searchParams.get("demo") === "1";
   const period = resolvePeriod(searchParams.get("week"));
+  const config = parsePodiumConfig(searchParams);
+  const debugLayer = parseDebugLayer(searchParams.get("debug"));
 
-  let members: MemberCompliance[] = [];
-  if (scopeHash && hasDatabase()) {
+  let members: MemberCompliance[] = isDemo ? DEMO_MEMBERS : [];
+  if (!isDemo && scopeHash && hasDatabase()) {
     try {
       const snapshot = await getCompliance(scopeHash, period);
       members = snapshot?.members ?? [];
@@ -302,43 +409,54 @@ export async function GET(request: Request) {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          padding: "44px 72px 0 72px",
-          backgroundColor: "#0c0406",
-          backgroundImage:
-            "linear-gradient(180deg, #3a0d19 0%, #1d070e 52%, #0c0406 100%)",
+          padding: `${config.paddingTop}px ${config.paddingX}px 0 ${config.paddingX}px`,
+          backgroundColor: config.bgBottom,
+          backgroundImage: `linear-gradient(180deg, ${config.bgTop} 0%, ${config.bgMid} 52%, ${config.bgBottom} 100%)`,
           color: "#faf3ea",
-          fontFamily: "Fraunces",
+          fontFamily: config.titleFont,
         }}
       >
         {/* Top title + period */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: "6px",
-          }}
-        >
-          <span
+        {config.showTitle || config.showSubtitle ? (
+          <div
             style={{
-              fontSize: 48,
-              fontWeight: 700,
-              color: "#faf3ea",
-              lineHeight: 1.1,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: `${config.subtitleGap}px`,
+              transform: `translate(${config.headerOffsetX}px, ${config.headerOffsetY}px)`,
+              ...debugOutline(debugLayer, "header", "#a855f7"),
             }}
           >
-            Panggung Juara
-          </span>
-          <span
-            style={{
-              fontSize: 22,
-              fontFamily: "Plus Jakarta Sans",
-              color: "#cbb4b9",
-            }}
-          >
-            {periodLabel}
-          </span>
-        </div>
+            {config.showTitle ? (
+              <span
+                style={{
+                  fontSize: config.titleSize,
+                  fontWeight: config.titleWeight,
+                  fontFamily: config.titleFont,
+                  color: "#faf3ea",
+                  lineHeight: 1.1,
+                }}
+              >
+                {config.titleText}
+              </span>
+            ) : null}
+            {config.showSubtitle ? (
+              <span
+                style={{
+                  fontSize: config.subtitleSize,
+                  fontWeight: config.subtitleWeight,
+                  fontFamily: config.subtitleFont,
+                  color: "#cbb4b9",
+                }}
+              >
+                {periodLabel}
+              </span>
+            ) : null}
+          </div>
+        ) : (
+          <div style={{ display: "flex" }} />
+        )}
 
         {/* Podium 2 - 1 - 3 flush to bottom */}
         <div
@@ -346,43 +464,50 @@ export async function GET(request: Request) {
             display: "flex",
             alignItems: "flex-end",
             justifyContent: "center",
-            gap: "32px",
+            gap: `${config.slotGap}px`,
             width: "100%",
+            transform: `translate(${config.podiumOffsetX}px, ${config.podiumOffsetY}px)`,
           }}
         >
           <PodiumSlot
             rank={2}
             member={topThree[1]}
-            pedestalHeight={185}
+            pedestalHeight={config.pedestal2Height}
             pedestalBg="#26141b"
             rankColor="#C8CDD3"
             limbColor="#C8CDD3"
             backLimbColor="#9FA6AE"
+            config={config}
+            debugLayer={debugLayer}
           />
           <PodiumSlot
             rank={1}
             member={topThree[0]}
-            pedestalHeight={240}
+            pedestalHeight={config.pedestal1Height}
             pedestalBg="#4a3414"
             rankColor="#E0B45A"
             limbColor="#E0B45A"
             backLimbColor="#BA8F3E"
+            config={config}
+            debugLayer={debugLayer}
           />
           <PodiumSlot
             rank={3}
             member={topThree[2]}
-            pedestalHeight={145}
+            pedestalHeight={config.pedestal3Height}
             pedestalBg="#241214"
             rankColor="#CD8B5A"
             limbColor="#CD8B5A"
             backLimbColor="#A86F45"
+            config={config}
+            debugLayer={debugLayer}
           />
         </div>
       </div>
     ),
     {
-      width: 1200,
-      height: 660,
+      width: config.width,
+      height: config.height,
       fonts,
       headers: {
         "Cache-Control": "no-store, max-age=0",

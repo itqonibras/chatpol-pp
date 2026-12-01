@@ -1,18 +1,14 @@
 import { after } from "next/server";
 import { db, isDatabaseTimeout } from "@/lib/db";
-import { lineFailureCode, profileInfo, replyMessages, replyText, scopeName, type LineSource } from "@/lib/line";
+import { lineFailureCode, profileInfo, replyMessages, scopeName, type LineSource } from "@/lib/line";
 import { getCompliance } from "@/lib/compliance";
 import { classifyMessage, type ChatpolCommand } from "@/lib/commands";
 import { messageEventKey } from "@/lib/idempotency";
 import {
   chatpolFlexMessage,
-  chatpolMessage,
   helpFlexMessage,
-  helpMessage,
   personalFlexMessage,
-  personalMessage,
   rankFlexMessage,
-  rankMessage,
   weeklyReportFlexMessage,
 } from "@/lib/messages";
 import { hmacHex, validLineSignature } from "@/lib/privacy";
@@ -206,23 +202,17 @@ async function enrichNames(source: LineSource, scopeHash: string, userHash: stri
 async function processCommand(event: LineEvent, scopeHash: string, userHash: string, command: ChatpolCommand | null) {
   if (!event.replyToken || !command) return;
   try {
-    if (["!chatpol","!saya","!rank","!bubble","!dev-chatpol","!dev-saya","!dev-rank"].includes(command ?? "")) {
-      if ((command === "!chatpol" || command === "!dev-chatpol") && event.source.type === "group" && event.source.groupId) {
+    if (["!chatpol","!saya","!rank","!bubble"].includes(command ?? "")) {
+      if (command === "!chatpol" && event.source.type === "group" && event.source.groupId) {
         deferred("registry refresh", () => refreshGroupRegistry(scopeHash,event.source.groupId!,new Date()));
       }
       const snapshot = await timed("db compliance", () => getCompliance(scopeHash, weeklyPeriodAt(new Date())));
       if (!snapshot) return;
-      if (command === "!chatpol") await timed("line reply", () => replyText(event.replyToken!, chatpolMessage(snapshot)));
-      if (command === "!saya") await timed("line reply", () => replyText(event.replyToken!, personalMessage(snapshot,userHash)));
-      if (command === "!rank" || command === "!bubble") await timed("line reply", () => replyText(event.replyToken!, rankMessage(snapshot)));
-      if (command === "!dev-chatpol") await timed("line reply", () => replyMessages(event.replyToken!, [chatpolFlexMessage(snapshot)]));
-      if (command === "!dev-saya") await timed("line reply", () => replyMessages(event.replyToken!, [personalFlexMessage(snapshot, userHash)]));
-      if (command === "!dev-rank") await timed("line reply", () => replyMessages(event.replyToken!, [rankFlexMessage(snapshot)]));
+      if (command === "!chatpol") await timed("line reply", () => replyMessages(event.replyToken!, [chatpolFlexMessage(snapshot)]));
+      if (command === "!saya") await timed("line reply", () => replyMessages(event.replyToken!, [personalFlexMessage(snapshot, userHash)]));
+      if (command === "!rank" || command === "!bubble") await timed("line reply", () => replyMessages(event.replyToken!, [rankFlexMessage(snapshot)]));
     }
     if (command === "!help") {
-      await timed("line reply", () => replyText(event.replyToken!, helpMessage()));
-    }
-    if (command === "!dev-help") {
       await timed("line reply", () => replyMessages(event.replyToken!, [helpFlexMessage()]));
     }
     if (command === "!dev-cron") {

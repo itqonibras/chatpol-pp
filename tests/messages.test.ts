@@ -97,7 +97,7 @@ test("dashboard section dihilangkan jika env tidak tersedia dan parser memuat !h
   assert.doesNotMatch(weeklyReportMessage(snapshot()),/Detail:/);
   const route=await readFile(new URL("../app/api/line/webhook/route.ts",import.meta.url),"utf8");
   assert.match(route,/command === "!help"/);
-  assert.match(route,/helpMessage\(\)/);
+  assert.match(route,/helpFlexMessage\(\)/);
   assert.match(route,/command === "!dev-cron"/);
 });
 

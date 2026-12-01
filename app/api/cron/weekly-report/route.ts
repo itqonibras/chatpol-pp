@@ -1,8 +1,8 @@
 import { getCompliance } from "@/lib/compliance";
 import { db } from "@/lib/db";
 import { lineRetryUuid, weeklyReportIdentity } from "@/lib/idempotency";
-import { pushText } from "@/lib/line";
-import { weeklyReportMessage } from "@/lib/messages";
+import { pushMessages } from "@/lib/line";
+import { weeklyReportFlexMessage } from "@/lib/messages";
 import { previousWeeklyPeriod } from "@/lib/weekly";
 
 export const runtime = "nodejs";
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
       let lastError: unknown;
       for (let attempt=1;attempt<=3;attempt++) {
         await sql`UPDATE weekly_reports SET attempt_count=${attempt},updated_at=now() WHERE scope_hash=${scopeHash} AND period_start=${period.start.toISOString()}`;
-        try { await pushText(String(scope.raw_scope_id),weeklyReportMessage(snapshot),retryKey); lastError=null; break; }
+        try { await pushMessages(String(scope.raw_scope_id),[weeklyReportFlexMessage(snapshot)],retryKey); lastError=null; break; }
         catch (error) { lastError=error; }
       }
       if (lastError) throw lastError;

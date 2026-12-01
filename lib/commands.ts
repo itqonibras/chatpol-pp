@@ -4,10 +4,6 @@ export const CHATPOL_COMMANDS = [
   "!rank",
   "!bubble",
   "!help",
-  "!dev-chatpol",
-  "!dev-saya",
-  "!dev-rank",
-  "!dev-help",
   "!dev-cron",
 ] as const;
 

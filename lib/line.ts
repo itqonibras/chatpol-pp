@@ -215,14 +215,18 @@ export async function replyText(replyToken: string, text: string, timeoutMs = LI
   return replyMessages(replyToken, [{ type:"text", text }], timeoutMs, transport);
 }
 
-export async function pushText(to: string, text: string, retryKey: string) {
+export async function pushMessages(to: string, messages: LineOutboundMessage[], retryKey: string) {
   const response = await lineFetch("push", "/message/push", {
     method: "POST",
     headers: { "Content-Type":"application/json", "X-Line-Retry-Key":retryKey },
-    body: JSON.stringify({ to, messages:[{ type:"text", text }] }),
+    body: JSON.stringify({ to, messages }),
   });
   if (response.ok || response.status === 409) return;
   throw new LineApiError(response.status);
+}
+
+export async function pushText(to: string, text: string, retryKey: string) {
+  return pushMessages(to, [{ type:"text", text }], retryKey);
 }
 
 export async function groupMemberCount(groupId: string) {
