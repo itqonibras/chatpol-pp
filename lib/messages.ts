@@ -239,110 +239,72 @@ export function podiumImageUrl(snapshot: ComplianceSnapshot) {
   return `${base}/api/og/podium?${params.toString()}`;
 }
 
-export function weeklyReportFlexMessage(
-  snapshot: ComplianceSnapshot,
-): LineOutboundMessage {
-  const totals = complianceTotals(snapshot);
-  const violators = totals.pending;
-  const most = snapshot.members[0];
-  const mostActive = most
-    ? `${most.name} (${most.count}/${WEEKLY_MINIMUM})`
-    : "Belum ada data";
+function flexSection(label: string, text: string, bold = false, margin: "md" | "lg" = "md") {
+  return {
+    type: "box",
+    layout: "vertical",
+    margin,
+    spacing: "xs",
+    contents: [
+      { type: "text", text: label, size: "xs", color: "#cbb4b9" },
+      {
+        type: "text",
+        text,
+        size: "sm",
+        ...(bold ? { weight: "bold" } : {}),
+        color: "#faf3ea",
+        wrap: true,
+      },
+    ],
+  };
+}
 
-  const violatorText = violators.length
-    ? violators
-        .map(
-          (member, index) =>
-            `${index + 1}. ${member.name} (${member.count}/${WEEKLY_MINIMUM})`,
-        )
-        .join("\n")
-    : "Tidak ada (semua aman).";
-
-  const note = registryLine(snapshot);
-  const heroUrl = podiumImageUrl(snapshot);
-  const url = dashboardUrl();
-
-  const bodyContents: Array<Record<string, unknown>> = [
+function buildFlexCard({
+  eyebrow,
+  title,
+  altText,
+  bodyContents,
+  heroUrl,
+  includeDetailButton = false,
+  size = "mega",
+}: {
+  eyebrow: string;
+  title?: string;
+  altText: string;
+  bodyContents: Array<Record<string, unknown>>;
+  heroUrl?: string | null;
+  includeDetailButton?: boolean;
+  size?: "kilo" | "mega";
+}): LineOutboundMessage {
+  const headerContents: Array<Record<string, unknown>> = [
     {
       type: "text",
-      text: "CHATPOL PP REPORT",
+      text: eyebrow,
       size: "xs",
       weight: "bold",
       color: "#e0b45a",
     },
-    {
+  ];
+  if (title) {
+    headerContents.push({
       type: "text",
-      text: formatPeriod(snapshot.period),
+      text: title,
       size: "lg",
       weight: "bold",
       color: "#faf3ea",
       margin: "xs",
-    },
-    {
-      type: "box",
-      layout: "vertical",
-      margin: "lg",
-      spacing: "xs",
-      contents: [
-        {
-          type: "text",
-          text: "Paling Aktif",
-          size: "xs",
-          color: "#cbb4b9",
-        },
-        {
-          type: "text",
-          text: mostActive,
-          size: "sm",
-          weight: "bold",
-          color: "#faf3ea",
-          wrap: true,
-        },
-      ],
-    },
-    {
-      type: "box",
-      layout: "vertical",
-      margin: "md",
-      spacing: "xs",
-      contents: [
-        {
-          type: "text",
-          text: "Pelanggar",
-          size: "xs",
-          color: "#cbb4b9",
-        },
-        {
-          type: "text",
-          text: violatorText,
-          size: "sm",
-          color: "#faf3ea",
-          wrap: true,
-        },
-      ],
-    },
-  ];
-
-  if (note) {
-    bodyContents.push({
-      type: "text",
-      text: note,
-      size: "xs",
-      color: "#cbb4b9",
-      wrap: true,
-      margin: "md",
     });
   }
 
   const bubble: Record<string, unknown> = {
     type: "bubble",
-    size: "mega",
+    size,
     body: {
       type: "box",
       layout: "vertical",
       backgroundColor: "#15070b",
       paddingAll: "18px",
-      contents: bodyContents,
+      contents: [...headerContents, ...bodyContents],
     },
   };
 
@@ -356,7 +318,8 @@ export function weeklyReportFlexMessage(
     };
   }
 
-  if (url && url.startsWith("https://")) {
+  const url = dashboardUrl();
+  if (includeDetailButton && url && url.startsWith("https://")) {
     bubble.footer = {
       type: "box",
       layout: "vertical",
@@ -379,9 +342,240 @@ export function weeklyReportFlexMessage(
     };
   }
 
-  return {
-    type: "flex",
+  return { type: "flex", altText, contents: bubble };
+}
+
+export function chatpolFlexMessage(
+  snapshot: ComplianceSnapshot,
+  now = new Date(),
+): LineOutboundMessage {
+  const visual = visualCompliance(snapshot);
+  const pending = visual.pending.length
+    ? visual.pending
+        .map((member) => `${member.name} (${member.count}/${WEEKLY_MINIMUM})`)
+        .join("\n")
+    : "Semua aman";
+  const leaders = mostAndLeast(snapshot);
+  const notes = [
+    snapshot.enforced
+      ? null
+      : "- Masih masa observasi (mulai di tengah minggu), belum ada penindakan.",
+    registryLine(snapshot),
+  ].filter((line): line is string => Boolean(line));
+
+  const bodyContents: Array<Record<string, unknown>> = [
+    flexSection("Aman", safeNumberedLines(visual.safe), false, "lg"),
+    flexSection("Belum aman", pending),
+    flexSection("Teraktif", leaders.most, true),
+    flexSection("Tersepi", leaders.least),
+  ];
+
+  if (notes.length) {
+    bodyContents.push(flexSection("Catatan", notes.join("\n")));
+  }
+
+  bodyContents.push({
+    type: "text",
+    text: `Update: ${formatDataTimestamp(snapshot.lastDataAt ?? now)}`,
+    size: "xxs",
+    color: "#cbb4b9",
+    margin: "lg",
+  });
+
+  return buildFlexCard({
+    eyebrow: "CHATPOL PP",
+    title: formatPeriod(snapshot.period),
+    altText: `CHATPOL PP (${formatPeriod(snapshot.period)})`,
+    bodyContents,
+    includeDetailButton: true,
+  });
+}
+
+export function personalFlexMessage(
+  snapshot: ComplianceSnapshot,
+  userHash: string,
+): LineOutboundMessage {
+  const member = snapshot.members.find((item) => item.userHash === userHash);
+
+  if (!member) {
+    return buildFlexCard({
+      eyebrow: "CHATPOL PP",
+      altText: "CHATPOL PP: Data anggota belum ditemukan.",
+      size: "kilo",
+      bodyContents: [
+        {
+          type: "text",
+          text: "Data anggota belum ditemukan.\nKirim satu bubble lalu coba lagi.",
+          size: "sm",
+          color: "#faf3ea",
+          wrap: true,
+          margin: "md",
+        },
+      ],
+    });
+  }
+
+  const isSafe = member.count >= WEEKLY_MINIMUM;
+
+  return buildFlexCard({
+    eyebrow: "CHATPOL PP",
+    title: `${member.name} (${member.count}/${WEEKLY_MINIMUM})`,
+    altText: `CHATPOL PP: ${member.name} (${member.count}/${WEEKLY_MINIMUM}) - ${isSafe ? "Aman" : "Belum aman"}`,
+    size: "kilo",
+    bodyContents: [
+      {
+        type: "box",
+        layout: "vertical",
+        margin: "md",
+        spacing: "xs",
+        contents: [
+          { type: "text", text: "Status", size: "xs", color: "#cbb4b9" },
+          {
+            type: "text",
+            text: isSafe ? "Aman." : "Belum aman.",
+            size: "md",
+            weight: "bold",
+            color: isSafe ? "#7cc99a" : "#e89b6c",
+          },
+        ],
+      },
+    ],
+  });
+}
+
+export function rankFlexMessage(
+  snapshot: ComplianceSnapshot,
+  now = new Date(),
+): LineOutboundMessage {
+  const rows: Array<Record<string, unknown>> = snapshot.members.length
+    ? snapshot.members.map((member, index) => ({
+        type: "box",
+        layout: "horizontal",
+        margin: index === 0 ? "lg" : "sm",
+        contents: [
+          {
+            type: "text",
+            text: `${index + 1}. ${member.name}`,
+            size: "sm",
+            color: "#faf3ea",
+            flex: 5,
+            wrap: true,
+          },
+          {
+            type: "text",
+            text: String(member.count),
+            size: "sm",
+            weight: "bold",
+            color: index === 0 ? "#e0b45a" : "#faf3ea",
+            align: "end",
+            flex: 1,
+          },
+        ],
+      }))
+    : [
+        {
+          type: "text",
+          text: "Belum ada aktivitas tercatat minggu ini.",
+          size: "sm",
+          color: "#cbb4b9",
+          wrap: true,
+          margin: "md",
+        },
+      ];
+
+  rows.push({
+    type: "text",
+    text: `Update: ${formatDataTimestamp(snapshot.lastDataAt ?? now)}`,
+    size: "xxs",
+    color: "#cbb4b9",
+    margin: "lg",
+  });
+
+  return buildFlexCard({
+    eyebrow: "CHATPOL PP RANKING",
+    title: formatPeriod(snapshot.period),
+    altText: `CHATPOL PP Ranking (${formatPeriod(snapshot.period)})`,
+    bodyContents: rows,
+    includeDetailButton: true,
+  });
+}
+
+export function helpFlexMessage(): LineOutboundMessage {
+  const commands: Array<[string, string]> = [
+    ["!chatpol", "Cek status grup minggu ini"],
+    ["!saya", "Cek jumlah bubble kamu"],
+    ["!rank", "Lihat urutan keaktifan grup"],
+    ["!help", "Daftar perintah ini"],
+  ];
+
+  const bodyContents: Array<Record<string, unknown>> = [
+    ...commands.map(([cmd, desc], index) => ({
+      type: "box",
+      layout: "vertical",
+      margin: index === 0 ? "lg" : "sm",
+      contents: [
+        { type: "text", text: cmd, size: "sm", weight: "bold", color: "#e0b45a" },
+        { type: "text", text: desc, size: "xs", color: "#faf3ea", wrap: true },
+      ],
+    })),
+    flexSection(
+      "Aturan",
+      `Minimal ${WEEKLY_MINIMUM} bubble/minggu (Senin 00:00 - Minggu 23:59 WIB).`,
+      false,
+      "lg",
+    ),
+  ];
+
+  return buildFlexCard({
+    eyebrow: "CHATPOL PP HELP",
+    title: "Daftar Perintah",
+    altText: "CHATPOL PP Help: !chatpol, !saya, !rank, !help",
+    bodyContents,
+  });
+}
+
+export function weeklyReportFlexMessage(
+  snapshot: ComplianceSnapshot,
+): LineOutboundMessage {
+  const totals = complianceTotals(snapshot);
+  const violators = totals.pending;
+  const most = snapshot.members[0];
+  const mostActive = most
+    ? `${most.name} (${most.count}/${WEEKLY_MINIMUM})`
+    : "Belum ada data";
+
+  const violatorText = violators.length
+    ? violators
+        .map(
+          (member, index) =>
+            `${index + 1}. ${member.name} (${member.count}/${WEEKLY_MINIMUM})`,
+        )
+        .join("\n")
+    : "Tidak ada (semua aman).";
+
+  const note = registryLine(snapshot);
+  const bodyContents: Array<Record<string, unknown>> = [
+    flexSection("Paling Aktif", mostActive, true, "lg"),
+    flexSection("Pelanggar", violatorText),
+  ];
+
+  if (note) {
+    bodyContents.push({
+      type: "text",
+      text: note,
+      size: "xs",
+      color: "#cbb4b9",
+      wrap: true,
+      margin: "md",
+    });
+  }
+
+  return buildFlexCard({
+    eyebrow: "CHATPOL PP REPORT",
+    title: formatPeriod(snapshot.period),
     altText: `CHATPOL PP Report (${formatPeriod(snapshot.period)})`,
-    contents: bubble,
-  };
+    bodyContents,
+    heroUrl: podiumImageUrl(snapshot),
+    includeDetailButton: true,
+  });
 }

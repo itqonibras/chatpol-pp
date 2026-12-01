@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import type { ComplianceSnapshot, MemberCompliance } from "../lib/compliance.ts";
 import {
-  chatpolMessage, helpMessage, personalMessage, rankMessage, weeklyReportFlexMessage, weeklyReportMessage,
+  chatpolFlexMessage, chatpolMessage, helpFlexMessage, helpMessage, personalFlexMessage, personalMessage, rankFlexMessage, rankMessage, weeklyReportFlexMessage, weeklyReportMessage,
 } from "../lib/messages.ts";
 import { weeklyPeriodAt } from "../lib/weekly.ts";
 
@@ -110,4 +110,13 @@ test("weeklyReportFlexMessage menyertakan hero podium dan tombol detail saat HTT
     assert.match(hero?.url ?? "",/^https:\/\/chatpol-pp\.vercel\.app\/api\/og\/podium\?scope=scope&week=2026-08-17$/);
     assert.ok(flex.contents.footer);
   }
+});
+
+test("flex message !dev-chatpol, !dev-saya, !dev-rank, dan !dev-help valid",()=>{
+  process.env.NEXT_PUBLIC_APP_URL="https://chatpol-pp.vercel.app/";
+  assert.equal(chatpolFlexMessage(snapshot()).type,"flex");
+  assert.equal(personalFlexMessage(snapshot(),"n").type,"flex");
+  assert.equal(personalFlexMessage(snapshot(),"missing").type,"flex");
+  assert.equal(rankFlexMessage(snapshot()).type,"flex");
+  assert.equal(helpFlexMessage().type,"flex");
 });

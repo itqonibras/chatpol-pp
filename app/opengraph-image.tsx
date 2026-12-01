@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { loadOgFonts } from "@/lib/og-fonts";
 
 export const alt = "Chatpol PP";
 export const size = {
@@ -7,7 +8,8 @@ export const size = {
 };
 export const contentType = "image/png";
 
-export default function OpenGraphImage() {
+export default async function OpenGraphImage() {
+  const fonts = await loadOgFonts();
   return new ImageResponse(
     (
       <div
@@ -22,7 +24,7 @@ export default function OpenGraphImage() {
           backgroundImage:
             "linear-gradient(180deg, #2b0a13 0%, #16060b 52%, #0c0406 100%)",
           color: "#faf3ea",
-          fontFamily: "Georgia, serif",
+          fontFamily: "Fraunces, Georgia, serif",
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
@@ -32,7 +34,7 @@ export default function OpenGraphImage() {
               alignItems: "center",
               gap: "14px",
               fontSize: 24,
-              fontFamily: "sans-serif",
+              fontFamily: "Plus Jakarta Sans, sans-serif",
               color: "#e0b45a",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
@@ -54,7 +56,7 @@ export default function OpenGraphImage() {
           <div
             style={{
               fontSize: 28,
-              fontFamily: "sans-serif",
+              fontFamily: "Plus Jakarta Sans, sans-serif",
               color: "#cbb4b9",
               lineHeight: 1.4,
             }}
@@ -129,6 +131,7 @@ export default function OpenGraphImage() {
     ),
     {
       ...size,
+      fonts,
     },
   );
 }

@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { getCompliance, type MemberCompliance } from "@/lib/compliance";
 import { hasDatabase } from "@/lib/db";
+import { loadOgFonts } from "@/lib/og-fonts";
 import { formatPeriod, previousWeeklyPeriod, weeklyPeriodAt } from "@/lib/weekly";
 
 export const runtime = "nodejs";
@@ -155,7 +156,7 @@ function PodiumSlot({
                 fontSize: isFirst ? 36 : 30,
                 fontWeight: 700,
                 color: "#faf3ea",
-                fontFamily: "sans-serif",
+                fontFamily: "Plus Jakarta Sans, sans-serif",
               }}
             >
               {initials(member.name)}
@@ -246,7 +247,7 @@ function PodiumSlot({
               fontSize: 24,
               fontWeight: 700,
               color: "#faf3ea",
-              fontFamily: "sans-serif",
+              fontFamily: "Plus Jakarta Sans, sans-serif",
               maxWidth: "220px",
               overflow: "hidden",
               textOverflow: "ellipsis",
@@ -259,7 +260,7 @@ function PodiumSlot({
             style={{
               fontSize: 18,
               color: "#cbb4b9",
-              fontFamily: "sans-serif",
+              fontFamily: "Plus Jakarta Sans, sans-serif",
             }}
           >
             {member.count} pesan
@@ -287,6 +288,7 @@ export async function GET(request: Request) {
 
   const topThree = members.slice(0, 3);
   const periodLabel = formatPeriod(period);
+  const fonts = await loadOgFonts();
 
   return new ImageResponse(
     (
@@ -302,7 +304,7 @@ export async function GET(request: Request) {
           backgroundImage:
             "linear-gradient(180deg, #3a0d19 0%, #1d070e 52%, #0c0406 100%)",
           color: "#faf3ea",
-          fontFamily: "Georgia, serif",
+          fontFamily: "Fraunces, Georgia, serif",
         }}
       >
         {/* Top title + period */}
@@ -327,7 +329,7 @@ export async function GET(request: Request) {
           <span
             style={{
               fontSize: 22,
-              fontFamily: "sans-serif",
+              fontFamily: "Plus Jakarta Sans, sans-serif",
               color: "#cbb4b9",
             }}
           >
@@ -378,6 +380,7 @@ export async function GET(request: Request) {
     {
       width: 1200,
       height: 660,
+      fonts,
     },
   );
 }
