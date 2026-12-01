@@ -357,7 +357,7 @@ function PodiumSlot({
                 whiteSpace: "nowrap",
               }}
             >
-              {member.name}
+              {config.showCount ? member.name : `${member.name} (${member.count})`}
             </span>
           ) : null}
           {config.showCount ? (
