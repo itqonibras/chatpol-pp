@@ -315,7 +315,8 @@ function PodiumSlot({
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          justifyContent: "space-between",
+          justifyContent: "flex-start",
+          gap: "8px",
           ...debugOutline(debugLayer, "pedestal", "#f59e0b"),
         }}
       >
@@ -331,9 +332,7 @@ function PodiumSlot({
           >
             #{rank}
           </span>
-        ) : (
-          <div style={{ display: "flex" }} />
-        )}
+        ) : null}
         <div
           style={{
             display: "flex",
