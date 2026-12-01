@@ -1,3 +1,4 @@
+import { signDashboardToken } from "@/lib/access-token";
 import {
   complianceTotals,
   type ComplianceSnapshot,
@@ -14,6 +15,13 @@ const HEADER = "[🚨 CHATPOL PP]";
 
 function dashboardUrl() {
   return process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") || null;
+}
+
+export function signedDashboardUrl(scopeHash: string) {
+  const base = dashboardUrl();
+  if (!base || !base.startsWith("https://")) return null;
+  const token = signDashboardToken(scopeHash);
+  return `${base}/?t=${encodeURIComponent(token)}`;
 }
 
 function registryLine(snapshot: ComplianceSnapshot) {
@@ -266,7 +274,7 @@ function buildFlexCard({
   altText,
   bodyContents,
   heroUrl,
-  includeDetailButton = false,
+  detailUrl,
   size = "mega",
 }: {
   eyebrow: string;
@@ -274,7 +282,7 @@ function buildFlexCard({
   altText: string;
   bodyContents: Array<Record<string, unknown>>;
   heroUrl?: string | null;
-  includeDetailButton?: boolean;
+  detailUrl?: string | null;
   size?: "kilo" | "mega";
 }): LineOutboundMessage {
   const headerContents: Array<Record<string, unknown>> = [
@@ -302,8 +310,7 @@ function buildFlexCard({
     ...bodyContents,
   ];
 
-  const url = dashboardUrl();
-  if (includeDetailButton && url && url.startsWith("https://")) {
+  if (detailUrl && detailUrl.startsWith("https://")) {
     innerContents.push({
       type: "box",
       layout: "vertical",
@@ -314,7 +321,7 @@ function buildFlexCard({
       action: {
         type: "uri",
         label: "Lihat Detail",
-        uri: url,
+        uri: detailUrl,
       },
       contents: [
         {
@@ -404,7 +411,7 @@ export function chatpolFlexMessage(
     title: formatPeriod(snapshot.period),
     altText: `CHATPOL PP (${formatPeriod(snapshot.period)})`,
     bodyContents,
-    includeDetailButton: true,
+    detailUrl: signedDashboardUrl(snapshot.scopeHash),
   });
 }
 
@@ -513,7 +520,7 @@ export function rankFlexMessage(
     title: formatPeriod(snapshot.period),
     altText: `CHATPOL PP Ranking (${formatPeriod(snapshot.period)})`,
     bodyContents: rows,
-    includeDetailButton: true,
+    detailUrl: signedDashboardUrl(snapshot.scopeHash),
   });
 }
 
@@ -594,6 +601,6 @@ export function weeklyReportFlexMessage(
     altText: `CHATPOL PP Report (${formatPeriod(snapshot.period)})`,
     bodyContents,
     heroUrl: podiumImageUrl(snapshot, options?.cacheBust),
-    includeDetailButton: true,
+    detailUrl: signedDashboardUrl(snapshot.scopeHash),
   });
 }

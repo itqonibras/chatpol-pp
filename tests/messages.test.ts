@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { isValidAdminKey, signDashboardToken, verifyDashboardToken } from "../lib/access-token.ts";
 import type { ComplianceSnapshot, MemberCompliance } from "../lib/compliance.ts";
 import {
   chatpolFlexMessage, chatpolMessage, helpFlexMessage, helpMessage, personalFlexMessage, personalMessage, rankFlexMessage, rankMessage, weeklyReportFlexMessage, weeklyReportMessage,
@@ -121,4 +122,16 @@ test("flex message !dev-chatpol, !dev-saya, !dev-rank, dan !dev-help valid",()=>
   assert.equal(personalFlexMessage(snapshot(),"missing").type,"flex");
   assert.equal(rankFlexMessage(snapshot()).type,"flex");
   assert.equal(helpFlexMessage().type,"flex");
+});
+
+test("signed dashboard token terkunci per grup, menolak manipulasi/expired, dan admin key valid",()=>{
+  const now=1_700_000_000_000;
+  const tokenA=signDashboardToken("group-a",now,60_000);
+  const tokenB=signDashboardToken("group-b",now,60_000);
+  assert.deepEqual(verifyDashboardToken(tokenA,now+10_000),{ok:true,scopeHash:"group-a",exp:Math.floor((now+60_000)/1000)});
+  assert.deepEqual(verifyDashboardToken(tokenB,now+10_000),{ok:true,scopeHash:"group-b",exp:Math.floor((now+60_000)/1000)});
+  assert.equal(verifyDashboardToken(tokenA.replace("group-a","group-b"),now+10_000).ok,false);
+  assert.deepEqual(verifyDashboardToken(tokenA,now+120_000),{ok:false,reason:"expired"});
+  assert.equal(isValidAdminKey("135220431"),true);
+  assert.equal(isValidAdminKey("wrong"),false);
 });

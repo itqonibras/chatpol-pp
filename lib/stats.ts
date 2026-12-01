@@ -6,10 +6,12 @@ import { CHATPOL_TIME_ZONE, formatPeriod, previousWeeklyPeriod, remainingLabel, 
 export type Leader = { rank:number;name:string;count:number;share:number;color:string };
 export type PodiumMember = { rank:number;userHash:string;name:string;pictureUrl:string|null;count:number };
 export type WeekOption = { key:string;label:string;isCurrent:boolean };
+export type GroupOption = { scopeHash:string;name:string };
 export type DayStat = { day:string;value:number;previous:number };
 export type DashboardStats = {
-  isDemo:boolean; scopeName:string; range:string; lastWeekRange:string;
+  isDemo:boolean; scopeHash:string; scopeName:string; range:string; lastWeekRange:string;
   selectedWeekKey:string; isCurrentWeek:boolean; availableWeeks:WeekOption[];
+  availableGroups?:GroupOption[];
   total:number; change:number|null;
   leaders:Leader[]; lastWeekMembers:PodiumMember[]; week:DayStat[]; peak:{day:string;value:number}; lastEventLabel:string; redeliveryCount:number;
   members:MemberCompliance[]; safeCount:number; pendingCount:number; exemptCount:number; enforced:boolean;
@@ -66,7 +68,7 @@ const demoWeeks: WeekOption[]=[
   {key:"2026-08-10",label:"10-16 Agu 2026",isCurrent:false},
 ];
 const demo: DashboardStats={
-  isDemo:true,scopeName:"Grup Contoh",range:"24-30 Agu 2026",lastWeekRange:"17-23 Agu 2026",
+  isDemo:true,scopeHash:"demo",scopeName:"Grup Contoh",range:"24-30 Agu 2026",lastWeekRange:"17-23 Agu 2026",
   selectedWeekKey:"2026-08-24",isCurrentWeek:true,availableWeeks:demoWeeks,
   total:89,change:12,
   leaders:demoMembers.map((m,index)=>({rank:index+1,name:m.name,count:m.count,share:Math.round(m.count/27*100),color:colors[index%colors.length]})),
@@ -105,7 +107,12 @@ function buildWeekPeriods(current: WeeklyPeriod, earliestAt: Date | null): Weekl
   return periods;
 }
 
-export async function getDashboardStats(weekKey?: string): Promise<DashboardStats> {
+export async function getDashboardStats(options?: {
+  weekKey?: string;
+  scopeHash?: string;
+  includeGroupList?: boolean;
+}): Promise<DashboardStats | null> {
+  const weekKey = options?.weekKey;
   if (!hasDatabase()) {
     const matched = demoWeeks.find((w) => w.key === weekKey) ?? demoWeeks[0];
     return {
@@ -118,20 +125,37 @@ export async function getDashboardStats(weekKey?: string): Promise<DashboardStat
   }
 
   const sql=db();
-  const defaultGroupId=process.env.DEFAULT_GROUP_ID?.trim();
-  const pinnedScopes=defaultGroupId
-    ? await sql`SELECT scope_hash,observation_started_at FROM scopes WHERE raw_scope_id=${defaultGroupId} OR scope_hash=${defaultGroupId} LIMIT 1`
-    : [];
-  const scopes=pinnedScopes.length
-    ? pinnedScopes
-    : await sql`SELECT scope_hash,observation_started_at FROM scopes WHERE is_active ORDER BY (kind='group') DESC,last_seen_at DESC LIMIT 1`;
+  const requestedScope = options?.scopeHash?.trim();
+  const defaultGroupId = process.env.DEFAULT_GROUP_ID?.trim();
+
+  let scopes: Array<Record<string, unknown>>;
+  if (requestedScope) {
+    scopes = await sql`SELECT scope_hash,observation_started_at FROM scopes WHERE scope_hash=${requestedScope} OR raw_scope_id=${requestedScope} LIMIT 1`;
+    if (!scopes.length) return null;
+  } else {
+    const pinnedScopes = defaultGroupId
+      ? await sql`SELECT scope_hash,observation_started_at FROM scopes WHERE raw_scope_id=${defaultGroupId} OR scope_hash=${defaultGroupId} LIMIT 1`
+      : [];
+    scopes = pinnedScopes.length
+      ? pinnedScopes
+      : await sql`SELECT scope_hash,observation_started_at FROM scopes WHERE is_active ORDER BY (kind='group') DESC,last_seen_at DESC LIMIT 1`;
+  }
+
+  const availableGroups: GroupOption[] | undefined = options?.includeGroupList
+    ? (await sql`SELECT scope_hash,display_name FROM scopes WHERE is_active ORDER BY (kind='group') DESC,last_seen_at DESC`).map((row) => ({
+        scopeHash: String(row.scope_hash),
+        name: String(row.display_name),
+      }))
+    : undefined;
+
   const now=new Date(),currentPeriod=weeklyPeriodAt(now),lastPeriod=previousWeeklyPeriod(now);
   if (!scopes.length) {
     return {
-      ...demo,isDemo:false,scopeName:"Belum ada grup",
+      ...demo,isDemo:false,scopeHash:"",scopeName:"Belum ada grup",
       range:formatPeriod(currentPeriod),lastWeekRange:formatPeriod(lastPeriod),
       selectedWeekKey:currentPeriod.key,isCurrentWeek:true,
       availableWeeks:[{key:currentPeriod.key,label:"Minggu ini",isCurrent:true}],
+      availableGroups,
       total:0,change:null,members:[],leaders:[],lastWeekMembers:[],safeCount:0,pendingCount:0,exemptCount:0,
       week:demo.week.map((d)=>({...d,value:0,previous:0})),peak:{day:"Senin",value:0},
       countdown:remainingLabel(now,currentPeriod.endExclusive),
@@ -200,8 +224,8 @@ export async function getDashboardStats(weekKey?: string): Promise<DashboardStat
   const peakIndex=week.reduce((best,item,index)=>item.value>week[best].value?index:best,0);
   const compliance=complianceTotals(snapshot);
   return {
-    isDemo:false,scopeName:snapshot.scopeName,range:formatPeriod(period),lastWeekRange:formatPeriod(lastPeriod),
-    selectedWeekKey:period.key,isCurrentWeek,availableWeeks,
+    isDemo:false,scopeHash,scopeName:snapshot.scopeName,range:formatPeriod(period),lastWeekRange:formatPeriod(lastPeriod),
+    selectedWeekKey:period.key,isCurrentWeek,availableWeeks,availableGroups,
     total:current,change:previous?Math.round((current-previous)/previous*100):null,
     leaders,lastWeekMembers,week,peak:{day:long[peakIndex],value:week[peakIndex].value},
     lastEventLabel:freshnessLabel(ingestion[0]?.last_received_at),redeliveryCount:Number(ingestion[0]?.redelivery_count??0),

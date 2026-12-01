@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { PodiumMember } from "@/lib/stats";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import type { GroupOption, PodiumMember } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
 const MOBILE_INITIAL_ITEMS = 5;
@@ -137,15 +145,31 @@ export function PodiumStage({
   lastWeekRange,
   members,
   isDemo,
+  adminKey,
+  selectedScopeHash,
+  availableGroups,
 }: {
   scopeName: string;
   lastWeekRange: string;
   members: PodiumMember[];
   isDemo: boolean;
+  adminKey?: string;
+  selectedScopeHash?: string;
+  availableGroups?: GroupOption[];
 }) {
+  const router = useRouter();
+  const [isSwitchingGroup, startGroupTransition] = useTransition();
   const [showAllRanking, setShowAllRanking] = useState(false);
   const topThree = members.slice(0, 3);
   const hasMoreRanking = members.length > MOBILE_INITIAL_ITEMS;
+
+  function handleGroupChange(nextScope: string | null) {
+    if (!nextScope || !adminKey || nextScope === selectedScopeHash) return;
+    const params = new URLSearchParams({ admin: adminKey, scope: nextScope });
+    startGroupTransition(() => {
+      router.push(`/?${params.toString()}`);
+    });
+  }
 
   // Podium display order: 2nd (left), 1st (center), 3rd (right)
   const podiumSlots: Array<{
@@ -193,23 +217,57 @@ export function PodiumStage({
       <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 pt-6 pb-4 sm:px-6 lg:grid lg:min-h-0 lg:grid-cols-12 lg:gap-6 lg:pt-8 lg:pb-0">
         {/* Left 3/4: Title + Podium 1, 2, 3 flush to bottom on desktop */}
         <div className="flex flex-col justify-between lg:col-span-9 lg:min-h-0">
-          <header>
-            <h1
-              id="podium-title"
-              className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-4xl"
-            >
-              Panggung Juara Minggu Lalu
-            </h1>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <span>{scopeName}</span>
-              <span aria-hidden="true">·</span>
-              <span>{lastWeekRange}</span>
-              {isDemo ? (
-                <Badge variant="secondary" className="text-xs">
-                  Data demo
-                </Badge>
-              ) : null}
+          <header className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h1
+                id="podium-title"
+                className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-4xl"
+              >
+                Panggung Juara Minggu Lalu
+              </h1>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <span>{scopeName}</span>
+                <span aria-hidden="true">·</span>
+                <span>{lastWeekRange}</span>
+                {isDemo ? (
+                  <Badge variant="secondary" className="text-xs">
+                    Data demo
+                  </Badge>
+                ) : null}
+              </div>
             </div>
+
+            {adminKey && availableGroups && availableGroups.length > 1 ? (
+              <div className="flex items-center gap-2">
+                {isSwitchingGroup ? (
+                  <Loader2
+                    className="size-4 animate-spin text-primary"
+                    aria-label="Memuat grup"
+                  />
+                ) : null}
+                <Select
+                  value={selectedScopeHash}
+                  onValueChange={handleGroupChange}
+                  disabled={isSwitchingGroup}
+                >
+                  <SelectTrigger
+                    aria-label="Pilih grup (Admin)"
+                    className="min-h-10 min-w-44 bg-card/90 text-xs"
+                  >
+                    <SelectValue placeholder="Pilih grup">
+                      {scopeName}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    {availableGroups.map((group) => (
+                      <SelectItem key={group.scopeHash} value={group.scopeHash}>
+                        {group.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
           </header>
 
           {/* Podium Stage Floor */}

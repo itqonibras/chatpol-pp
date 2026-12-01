@@ -27,7 +27,17 @@ import { cn } from "@/lib/utils";
 
 const MOBILE_INITIAL_ITEMS = 5;
 
-export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
+export function AnalyticsSection({
+  stats,
+  accessToken,
+  adminKey,
+  selectedScopeHash,
+}: {
+  stats: DashboardStats;
+  accessToken?: string;
+  adminKey?: string;
+  selectedScopeHash?: string;
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [showAllMembers, setShowAllMembers] = useState(false);
@@ -54,10 +64,13 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
     if (!value || value === stats.selectedWeekKey) return;
     setShowAllMembers(false);
     const currentKey = stats.availableWeeks[0]?.key;
-    const target =
-      value === currentKey
-        ? "/#analitik"
-        : `/?week=${encodeURIComponent(value)}#analitik`;
+    const params = new URLSearchParams();
+    if (accessToken) params.set("t", accessToken);
+    if (adminKey) params.set("admin", adminKey);
+    if (selectedScopeHash) params.set("scope", selectedScopeHash);
+    if (value !== currentKey) params.set("week", value);
+    const query = params.toString();
+    const target = query ? `/?${query}#analitik` : "/#analitik";
     startTransition(() => {
       router.push(target, { scroll: false });
     });
