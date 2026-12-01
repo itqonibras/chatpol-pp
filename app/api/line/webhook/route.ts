@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { db, isDatabaseTimeout } from "@/lib/db";
-import { lineFailureCode, profileName, replyText, scopeName, type LineSource } from "@/lib/line";
+import { lineFailureCode, profileInfo, replyText, scopeName, type LineSource } from "@/lib/line";
 import { getCompliance } from "@/lib/compliance";
 import { classifyMessage, type ChatpolCommand } from "@/lib/commands";
 import { messageEventKey } from "@/lib/idempotency";
@@ -178,11 +178,11 @@ async function recordUnsend(event: LineEvent, scopeHash: string, userHash: strin
 
 async function enrichNames(source: LineSource, scopeHash: string, userHash: string) {
   try {
-    const [name, chatName] = await Promise.all([profileName(source), scopeName(source)]);
+    const [profile, chatName] = await Promise.all([profileInfo(source), scopeName(source)]);
     const sql = db();
     await sql.transaction((tx) => [
-      name
-        ? tx`UPDATE participants SET display_name=${name} WHERE scope_hash=${scopeHash} AND user_hash=${userHash}`
+      profile?.displayName || profile?.pictureUrl
+        ? tx`UPDATE participants SET display_name=COALESCE(${profile.displayName},display_name),picture_url=COALESCE(${profile.pictureUrl},picture_url) WHERE scope_hash=${scopeHash} AND user_hash=${userHash}`
         : tx`SELECT 1`,
       chatName
         ? tx`UPDATE scopes SET display_name=${chatName} WHERE scope_hash=${scopeHash}`

@@ -4,6 +4,7 @@ import { complianceStatus, isEnforcedPeriod, WEEKLY_MINIMUM, type WeeklyPeriod }
 export type MemberCompliance = {
   userHash: string;
   name: string;
+  pictureUrl?: string | null;
   count: number;
   eligible: boolean;
   status: "safe" | "pending" | "exempt";
@@ -28,7 +29,7 @@ export async function getCompliance(scopeHash: string, period: WeeklyPeriod): Pr
     FROM scopes WHERE scope_hash=${scopeHash}`;
   if (!scopes.length) return null;
   const rows = await sql`
-    SELECT p.user_hash,p.display_name,mm.eligible_from,COALESCE(count(m.message_id),0)::int count
+    SELECT p.user_hash,p.display_name,p.picture_url,mm.eligible_from,COALESCE(count(m.message_id),0)::int count
     FROM member_memberships mm
     JOIN participants p ON p.scope_hash=mm.scope_hash AND p.user_hash=mm.user_hash
     LEFT JOIN message_events m ON m.scope_hash=mm.scope_hash AND m.user_hash=mm.user_hash
@@ -36,14 +37,19 @@ export async function getCompliance(scopeHash: string, period: WeeklyPeriod): Pr
     WHERE mm.scope_hash=${scopeHash}
       AND mm.active_from<${period.endExclusive.toISOString()}
       AND (mm.active_until IS NULL OR mm.active_until>=${period.endExclusive.toISOString()})
-    GROUP BY p.user_hash,p.display_name,mm.eligible_from
+    GROUP BY p.user_hash,p.display_name,p.picture_url,mm.eligible_from
     ORDER BY count DESC,p.display_name ASC`;
   const enforced = isEnforcedPeriod(period, scopes[0].first_enforcement_period_start as string | null);
   const members = rows.map((row) => {
     const count = Number(row.count);
     const eligibleFrom = new Date(String(row.eligible_from));
     const eligible = enforced && eligibleFrom.getTime() <= period.start.getTime();
-    return { userHash:String(row.user_hash),name:String(row.display_name),count,eligible,status:complianceStatus(count,eligible),eligibleFrom };
+    return {
+      userHash:String(row.user_hash),
+      name:String(row.display_name),
+      pictureUrl:row.picture_url ? String(row.picture_url) : null,
+      count,eligible,status:complianceStatus(count,eligible),eligibleFrom,
+    };
   });
   const latest = await sql`
     SELECT max(occurred_at) last_data_at FROM message_events

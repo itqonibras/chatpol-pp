@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { groupMemberCount, groupMemberIds, LineApiError, profileName, type LineSource } from "@/lib/line";
+import { groupMemberCount, groupMemberIds, LineApiError, profileInfo, type LineSource } from "@/lib/line";
 import { hmacHex } from "@/lib/privacy";
 import { nextFullPeriodStart } from "@/lib/weekly";
 
@@ -26,8 +26,10 @@ export async function registerMembers(scopeHash: string, source: LineSource, use
          ON CONFLICT DO NOTHING`,
     ]);
     if (enrichProfiles) {
-      const name = await profileName({ ...source, userId:rawUserId });
-      if (name) await sql`UPDATE participants SET display_name=${name} WHERE scope_hash=${scopeHash} AND user_hash=${userHash}`;
+      const profile = await profileInfo({ ...source, userId:rawUserId });
+      if (profile?.displayName || profile?.pictureUrl) {
+        await sql`UPDATE participants SET display_name=COALESCE(${profile.displayName},display_name),picture_url=COALESCE(${profile.pictureUrl},picture_url) WHERE scope_hash=${scopeHash} AND user_hash=${userHash}`;
+      }
     }
   }
 }
@@ -36,8 +38,10 @@ export async function enrichMemberNames(scopeHash: string, source: LineSource, u
   const sql = db();
   for (const rawUserId of userIds) {
     const userHash = await hmacHex(`user:${rawUserId}`);
-    const name = await profileName({ ...source, userId:rawUserId });
-    if (name) await sql`UPDATE participants SET display_name=${name} WHERE scope_hash=${scopeHash} AND user_hash=${userHash}`;
+    const profile = await profileInfo({ ...source, userId:rawUserId });
+    if (profile?.displayName || profile?.pictureUrl) {
+      await sql`UPDATE participants SET display_name=COALESCE(${profile.displayName},display_name),picture_url=COALESCE(${profile.pictureUrl},picture_url) WHERE scope_hash=${scopeHash} AND user_hash=${userHash}`;
+    }
   }
 }
 

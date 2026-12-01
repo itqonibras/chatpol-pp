@@ -155,19 +155,29 @@ async function lineGet<T>(operation: LineOperation, path: string, timeoutMs = LI
   return response.json<T>();
 }
 
-export async function profileName(source: LineSource, timeoutMs = LINE_ENRICHMENT_TIMEOUT_MS, transport?: LineTransport) {
+export type LineProfile = { displayName: string | null; pictureUrl: string | null };
+
+export async function profileInfo(source: LineSource, timeoutMs = LINE_ENRICHMENT_TIMEOUT_MS, transport?: LineTransport): Promise<LineProfile | null> {
   if (!source.userId) return null;
   try {
-    if (source.type === "group" && source.groupId) {
-      return (await lineGet<{displayName?:string}>("profile", `/group/${source.groupId}/member/${source.userId}`, timeoutMs, transport)).displayName ?? null;
-    }
-    if (source.type === "room" && source.roomId) {
-      return (await lineGet<{displayName?:string}>("profile", `/room/${source.roomId}/member/${source.userId}`, timeoutMs, transport)).displayName ?? null;
-    }
-    return (await lineGet<{displayName?:string}>("profile", `/profile/${source.userId}`, timeoutMs, transport)).displayName ?? null;
+    const path =
+      source.type === "group" && source.groupId
+        ? `/group/${source.groupId}/member/${source.userId}`
+        : source.type === "room" && source.roomId
+          ? `/room/${source.roomId}/member/${source.userId}`
+          : `/profile/${source.userId}`;
+    const data = await lineGet<{ displayName?: string; pictureUrl?: string }>("profile", path, timeoutMs, transport);
+    return {
+      displayName: data.displayName ?? null,
+      pictureUrl: data.pictureUrl ?? null,
+    };
   } catch {
     return null;
   }
+}
+
+export async function profileName(source: LineSource, timeoutMs = LINE_ENRICHMENT_TIMEOUT_MS, transport?: LineTransport) {
+  return (await profileInfo(source, timeoutMs, transport))?.displayName ?? null;
 }
 
 export async function scopeName(source: LineSource, timeoutMs = LINE_ENRICHMENT_TIMEOUT_MS) {

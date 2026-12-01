@@ -1,28 +1,50 @@
 import { complianceTotals, getCompliance, type MemberCompliance } from "@/lib/compliance";
 import { db, hasDatabase } from "@/lib/db";
-import { formatPeriod, remainingLabel, WEEKLY_MINIMUM, weeklyPeriodAt } from "@/lib/weekly";
+import { formatPeriod, previousWeeklyPeriod, remainingLabel, WEEKLY_MINIMUM, weeklyPeriodAt, type WeeklyPeriod } from "@/lib/weekly";
 
 export type Leader = { rank:number;name:string;count:number;share:number;color:string };
+export type PodiumMember = { rank:number;userHash:string;name:string;pictureUrl:string|null;count:number };
+export type WeekOption = { key:string;label:string;isCurrent:boolean };
 export type DayStat = { day:string;value:number };
 export type DashboardStats = {
-  isDemo:boolean; scopeName:string; range:string; total:number; change:number|null;
-  leaders:Leader[]; week:DayStat[]; peak:{day:string;value:number}; lastEventLabel:string; redeliveryCount:number;
+  isDemo:boolean; scopeName:string; range:string; lastWeekRange:string;
+  selectedWeekKey:string; isCurrentWeek:boolean; availableWeeks:WeekOption[];
+  total:number; change:number|null;
+  leaders:Leader[]; lastWeekMembers:PodiumMember[]; week:DayStat[]; peak:{day:string;value:number}; lastEventLabel:string; redeliveryCount:number;
   members:MemberCompliance[]; safeCount:number; pendingCount:number; exemptCount:number; enforced:boolean;
   registryComplete:boolean; reportedMemberCount:number|null; countdown:string; minimum:number;
 };
 
+const MAX_WEEK_OPTIONS = 12;
 const colors=["mint","peach","blue","violet"];
+
 const demoMembers: MemberCompliance[]=[
-  {userHash:"1",name:"Nibras",count:27,eligible:true,status:"safe",eligibleFrom:new Date(0)},
-  {userHash:"2",name:"Kiki",count:13,eligible:true,status:"safe",eligibleFrom:new Date(0)},
-  {userHash:"3",name:"Faiz",count:8,eligible:true,status:"pending",eligibleFrom:new Date(0)},
-  {userHash:"4",name:"Bagas",count:0,eligible:true,status:"pending",eligibleFrom:new Date(0)},
+  {userHash:"1",name:"Nibras",pictureUrl:null,count:27,eligible:true,status:"safe",eligibleFrom:new Date(0)},
+  {userHash:"2",name:"Kiki",pictureUrl:null,count:19,eligible:true,status:"safe",eligibleFrom:new Date(0)},
+  {userHash:"3",name:"Rafli",pictureUrl:null,count:14,eligible:true,status:"safe",eligibleFrom:new Date(0)},
+  {userHash:"4",name:"Fauzan",pictureUrl:null,count:11,eligible:true,status:"safe",eligibleFrom:new Date(0)},
+  {userHash:"5",name:"Faiz",pictureUrl:null,count:8,eligible:true,status:"pending",eligibleFrom:new Date(0)},
+  {userHash:"6",name:"Dimas",pictureUrl:null,count:6,eligible:true,status:"pending",eligibleFrom:new Date(0)},
+  {userHash:"7",name:"Raka",pictureUrl:null,count:4,eligible:true,status:"pending",eligibleFrom:new Date(0)},
+  {userHash:"8",name:"Bagas",pictureUrl:null,count:0,eligible:true,status:"pending",eligibleFrom:new Date(0)},
+];
+const demoLastWeekMembers: PodiumMember[]=demoMembers.map((m,index)=>({
+  rank:index+1,userHash:m.userHash,name:m.name,pictureUrl:m.pictureUrl??null,count:m.count,
+}));
+const demoWeeks: WeekOption[]=[
+  {key:"2026-08-24",label:"24–30 Agustus 2026 (Minggu ini)",isCurrent:true},
+  {key:"2026-08-17",label:"17–23 Agustus 2026",isCurrent:false},
+  {key:"2026-08-10",label:"10–16 Agustus 2026",isCurrent:false},
 ];
 const demo: DashboardStats={
-  isDemo:true,scopeName:"Grup Contoh",range:"24–30 Agustus 2026",total:48,change:null,leaders:demoMembers.map((m,index)=>({rank:index+1,name:m.name,count:m.count,share:Math.round(m.count/27*100),color:colors[index%colors.length]})),
-  week:[{day:"Sen",value:8},{day:"Sel",value:12},{day:"Rab",value:9},{day:"Kam",value:7},{day:"Jum",value:12},{day:"Sab",value:0},{day:"Min",value:0}],
-  peak:{day:"Selasa",value:12},lastEventLabel:"Data demo",redeliveryCount:0,members:demoMembers,
-  safeCount:2,pendingCount:2,exemptCount:0,enforced:true,registryComplete:true,reportedMemberCount:4,countdown:"2 hari 4 jam",minimum:WEEKLY_MINIMUM,
+  isDemo:true,scopeName:"Grup Contoh",range:"24–30 Agustus 2026",lastWeekRange:"17–23 Agustus 2026",
+  selectedWeekKey:"2026-08-24",isCurrentWeek:true,availableWeeks:demoWeeks,
+  total:89,change:12,
+  leaders:demoMembers.map((m,index)=>({rank:index+1,name:m.name,count:m.count,share:Math.round(m.count/27*100),color:colors[index%colors.length]})),
+  lastWeekMembers:demoLastWeekMembers,
+  week:[{day:"Sen",value:14},{day:"Sel",value:18},{day:"Rab",value:15},{day:"Kam",value:11},{day:"Jum",value:19},{day:"Sab",value:7},{day:"Min",value:5}],
+  peak:{day:"Jumat",value:19},lastEventLabel:"Data demo",redeliveryCount:0,members:demoMembers,
+  safeCount:4,pendingCount:4,exemptCount:0,enforced:true,registryComplete:true,reportedMemberCount:8,countdown:"2 hari 4 jam",minimum:WEEKLY_MINIMUM,
 };
 
 function freshnessLabel(value: unknown) {
@@ -34,14 +56,66 @@ function freshnessLabel(value: unknown) {
   return hours<24?`Diperbarui ${hours} jam lalu`:`Diperbarui ${Math.floor(hours/24)} hari lalu`;
 }
 
-export async function getDashboardStats(): Promise<DashboardStats> {
-  if (!hasDatabase()) return demo;
+function buildWeekPeriods(current: WeeklyPeriod, earliestAt: Date | null): WeeklyPeriod[] {
+  const earliestStart = earliestAt ? weeklyPeriodAt(earliestAt).start.getTime() : current.start.getTime();
+  const periods: WeeklyPeriod[] = [];
+  let cursor = current;
+  while (periods.length < MAX_WEEK_OPTIONS) {
+    periods.push(cursor);
+    if (cursor.start.getTime() <= earliestStart) break;
+    cursor = previousWeeklyPeriod(cursor.start);
+  }
+  return periods;
+}
+
+export async function getDashboardStats(weekKey?: string): Promise<DashboardStats> {
+  if (!hasDatabase()) {
+    const matched = demoWeeks.find((w) => w.key === weekKey) ?? demoWeeks[0];
+    return {
+      ...demo,
+      selectedWeekKey: matched.key,
+      isCurrentWeek: matched.isCurrent,
+      range: matched.label.replace(" (Minggu ini)", ""),
+      countdown: matched.isCurrent ? demo.countdown : "Periode selesai",
+    };
+  }
+
   const sql=db();
-  const scopes=await sql`SELECT scope_hash FROM scopes WHERE is_active ORDER BY (kind='group') DESC,last_seen_at DESC LIMIT 1`;
-  if (!scopes.length) return {...demo,isDemo:false,scopeName:"Belum ada grup",total:0,members:[],leaders:[],safeCount:0,pendingCount:0,exemptCount:0,week:demo.week.map((d)=>({...d,value:0}))};
-  const now=new Date(),period=weeklyPeriodAt(now),scopeHash=String(scopes[0].scope_hash);
-  const snapshot=await getCompliance(scopeHash,period);
+  const scopes=await sql`SELECT scope_hash,observation_started_at FROM scopes WHERE is_active ORDER BY (kind='group') DESC,last_seen_at DESC LIMIT 1`;
+  const now=new Date(),currentPeriod=weeklyPeriodAt(now),lastPeriod=previousWeeklyPeriod(now);
+  if (!scopes.length) {
+    return {
+      ...demo,isDemo:false,scopeName:"Belum ada grup",
+      range:formatPeriod(currentPeriod),lastWeekRange:formatPeriod(lastPeriod),
+      selectedWeekKey:currentPeriod.key,isCurrentWeek:true,
+      availableWeeks:[{key:currentPeriod.key,label:`${formatPeriod(currentPeriod)} (Minggu ini)`,isCurrent:true}],
+      total:0,change:null,members:[],leaders:[],lastWeekMembers:[],safeCount:0,pendingCount:0,exemptCount:0,
+      week:demo.week.map((d)=>({...d,value:0})),peak:{day:"Senin",value:0},
+      countdown:remainingLabel(now,currentPeriod.endExclusive),
+    };
+  }
+
+  const scopeHash=String(scopes[0].scope_hash);
+  const earliestAt=scopes[0].observation_started_at ? new Date(String(scopes[0].observation_started_at)) : null;
+  const weekPeriods=buildWeekPeriods(currentPeriod,earliestAt);
+  const availableWeeks: WeekOption[]=weekPeriods.map((p,index)=>({
+    key:p.key,
+    label:index===0 ? `${formatPeriod(p)} (Minggu ini)` : formatPeriod(p),
+    isCurrent:index===0,
+  }));
+  const period=weekPeriods.find((p)=>p.key===weekKey) ?? currentPeriod;
+  const isCurrentWeek=period.key===currentPeriod.key;
+
+  const [snapshot,lastWeekSnapshot]=await Promise.all([
+    getCompliance(scopeHash,period),
+    period.key===lastPeriod.key ? Promise.resolve(null) : getCompliance(scopeHash,lastPeriod),
+  ]);
   if (!snapshot) return demo;
+  const resolvedLastWeek = period.key===lastPeriod.key ? snapshot : lastWeekSnapshot;
+  const lastWeekMembers: PodiumMember[]=(resolvedLastWeek?.members ?? []).map((m,index)=>({
+    rank:index+1,userHash:m.userHash,name:m.name,pictureUrl:m.pictureUrl??null,count:m.count,
+  }));
+
   const days=await sql`SELECT
     extract(isodow from occurred_at AT TIME ZONE 'Asia/Jakarta')::int AS iso_day,
     count(*)::int AS bubble_count
@@ -64,11 +138,13 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   const peakIndex=week.reduce((best,item,index)=>item.value>week[best].value?index:best,0);
   const compliance=complianceTotals(snapshot);
   return {
-    isDemo:false,scopeName:snapshot.scopeName,range:formatPeriod(period),total:current,
-    change:previous?Math.round((current-previous)/previous*100):null,leaders,week,peak:{day:long[peakIndex],value:week[peakIndex].value},
+    isDemo:false,scopeName:snapshot.scopeName,range:formatPeriod(period),lastWeekRange:formatPeriod(lastPeriod),
+    selectedWeekKey:period.key,isCurrentWeek,availableWeeks,
+    total:current,change:previous?Math.round((current-previous)/previous*100):null,
+    leaders,lastWeekMembers,week,peak:{day:long[peakIndex],value:week[peakIndex].value},
     lastEventLabel:freshnessLabel(ingestion[0]?.last_received_at),redeliveryCount:Number(ingestion[0]?.redelivery_count??0),
     members:snapshot.members,safeCount:compliance.safe.length,pendingCount:compliance.pending.length,exemptCount:compliance.exempt.length,
     enforced:snapshot.enforced,registryComplete:snapshot.registryComplete,reportedMemberCount:snapshot.reportedMemberCount,
-    countdown:remainingLabel(now,period.endExclusive),minimum:WEEKLY_MINIMUM,
+    countdown:isCurrentWeek ? remainingLabel(now,period.endExclusive) : "Periode selesai",minimum:WEEKLY_MINIMUM,
   };
 }

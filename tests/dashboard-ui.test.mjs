@@ -3,39 +3,28 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+const podium = readFileSync(new URL("../components/podium-stage.tsx", import.meta.url), "utf8");
+const analytics = readFileSync(new URL("../components/analytics-section.tsx", import.meta.url), "utf8");
 const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
-test("dashboard memprioritaskan compliance dengan struktur semantik", () => {
-  assert.match(page, /<h1>Operasi Ketertiban Grup<\/h1>/);
-  assert.match(page, /<h2 id="priority-title">\{stats\.enforced \? "Belum memenuhi" : "Periode observasi"\}<\/h2>/);
-  assert.match(page, /<progress/);
-  assert.match(page, /aria-label=\{`Progres \$\{member\.name\}/);
-  assert.match(page, /<ul className="member-list"/);
-  assert.match(page, /<ol className="ranking-list"/);
+test("dashboard membagi 2 section penuh dengan podium minggu lalu dan analitik", () => {
+  assert.match(page, /<PodiumStage/);
+  assert.match(page, /<AnalyticsSection/);
+  assert.match(podium, /id="podium"/);
+  assert.match(podium, /Panggung Juara Minggu Lalu/);
+  assert.match(podium, /CrownSvg/);
+  assert.match(podium, /\{member\.rank\}\. \{member\.name\} \(\{member\.count\} pesan\)/);
+  assert.match(podium, /Next/);
+  assert.match(analytics, /id="analitik"/);
+  assert.match(analytics, /SelectTrigger/);
+  assert.match(analytics, /ChartContainer/);
+  assert.match(analytics, /<Progress/);
 });
 
-test("dashboard memakai token Material 3 terpusat dan tidak memakai efek dekoratif terlarang", () => {
-  for (const token of [
-    "--md-sys-color-primary",
-    "--md-sys-color-primary-container",
-    "--md-sys-color-surface-container-low",
-    "--md-sys-color-surface-container-high",
-    "--md-sys-color-on-surface-variant",
-    "--md-sys-color-outline-variant",
-    "--md-sys-color-error-container",
-    "--md-sys-shape-corner-small",
-    "--md-sys-typescale-headline-large-size",
-  ]) assert.match(css, new RegExp(token));
-
-  assert.doesNotMatch(css, /linear-gradient|radial-gradient|backdrop-filter|glassmorphism/i);
-  assert.doesNotMatch(page, /className="(?:hero|total-card|avatar|privacy-strip)"/);
-});
-
-test("dashboard memiliki state interaksi, reduced motion, dan breakpoint adaptif", () => {
-  assert.match(css, /:hover/);
-  assert.match(css, /:active/);
+test("dashboard memakai tema tirai merah menenangkan dengan aksesibilitas dan reduced motion", () => {
+  assert.match(css, /\.theater-curtain/);
   assert.match(css, /:focus-visible/);
   assert.match(css, /prefers-reduced-motion/);
-  assert.match(css, /max-width: 56rem/);
-  assert.match(css, /max-width: 37\.5rem/);
+  assert.match(css, /cursor: pointer/);
+  assert.doesNotMatch(css, /backdrop-filter|glassmorphism/i);
 });
