@@ -31,11 +31,11 @@ test.afterEach(()=>{
 test("!chatpol normal memakai format ringkas dan dashboard dari env",()=>{
   process.env.NEXT_PUBLIC_APP_URL=" https://chatpol-pp.vercel.app/ ";
   const output=chatpolMessage(snapshot(),new Date("2026-08-20T00:00:00Z"));
-  assert.match(output,/^\[🚨 CHATPOL PP\]\n/);
-  assert.match(output,/Aman \(2\):\nnibras \(18\), rafli \(13\)/);
-  assert.match(output,/Belum aman \(2\):\nfauzan \(7, kurang 3\)\nfaiz \(2, kurang 8\)/);
-  assert.match(output,/Teraktif: nibras \(18\) \| Tersepi: faiz \(2\)/);
-  assert.match(output,/Detail: https:\/\/chatpol-pp\.vercel\.app\nUpdate: /);
+  assert.match(output,/^\[🚨 CHATPOL PP\]\n17-23 Agu 2026/);
+  assert.match(output,/Aman:\n1\. nibras \(18\)\n2\. rafli \(13\)/);
+  assert.match(output,/Belum aman:\nfauzan \(7\/10\)\nfaiz \(2\/10\)/);
+  assert.match(output,/Teraktif:\nnibras \(18\)\nTersepi:\nfaiz \(2\)/);
+  assert.match(output,/Detail:\nhttps:\/\/chatpol-pp\.vercel\.app\nUpdate:\n20 Agu 15[.:]00 WIB/);
   assert.doesNotMatch(output,/Catatan:/);
 });
 
@@ -49,24 +49,25 @@ test("!saya membedakan belum ditemukan, belum aman, dan aman",()=>{
   const missing=personalMessage(snapshot(),"missing");
   assert.match(missing,/^\[🚨 CHATPOL PP\]\n\nData anggota belum ditemukan\.\nKirim satu bubble lalu coba lagi\.$/);
   const pending=personalMessage(snapshot(),"u");
-  assert.match(pending,/^\[🚨 CHATPOL PP\]\n\nNama: fauzan \(7\/10\)\nStatus: Belum aman\.$/);
+  assert.match(pending,/^\[🚨 CHATPOL PP\]\n\nNama:\nfauzan \(7\/10\)\nStatus:\nBelum aman\.$/);
   const safe=personalMessage(snapshot(),"n");
-  assert.match(safe,/^\[🚨 CHATPOL PP\]\n\nNama: nibras \(18\/10\)\nStatus: Aman\.$/);
+  assert.match(safe,/^\[🚨 CHATPOL PP\]\n\nNama:\nnibras \(18\/10\)\nStatus:\nAman\.$/);
   assert.doesNotMatch(safe,/https?:\/\//);
 });
 
 test("!rank memakai format bernomor, update, dan tanpa dashboard",()=>{
   const output=rankMessage(snapshot());
-  assert.match(output,/^\[🚨 CHATPOL PP Ranking\]\n/);
+  assert.match(output,/^\[🚨 CHATPOL PP Ranking\]\n17-23 Agu 2026/);
   assert.match(output,/1\. nibras: 18\n2\. rafli: 13\n3\. fauzan: 7\n4\. faiz: 2/);
-  assert.match(output,/\nUpdate: /);
+  assert.match(output,/\nUpdate:\n20 Agu 15[.:]00 WIB$/);
   assert.doesNotMatch(output,/https?:\/\//);
 });
 
 test("!help konsisten tanpa !privacy dan tanpa dashboard",async()=>{
   const help=helpMessage();
-  assert.match(help,/^\[🚨 CHATPOL PP Help\]\n/);
-  for (const command of ["!chatpol","!saya","!rank","!help"]) assert.match(help,new RegExp(command.replace("!","\\!")));
+  assert.match(help,/^\[🚨 CHATPOL PP Help\]\n\n!chatpol:\n/);
+  for (const command of ["!chatpol:","!saya:","!rank:","!help:"]) assert.match(help,new RegExp(command.replace("!","\\!")));
+  assert.match(help,/Aturan:\nminimal 10 bubble\/minggu/);
   assert.doesNotMatch(help,/!privacy/);
   assert.doesNotMatch(help,/!bubble/);
   assert.doesNotMatch(help,/https?:\/\//);
@@ -77,7 +78,7 @@ test("!help konsisten tanpa !privacy dan tanpa dashboard",async()=>{
 test("weekly report dengan pelanggar memiliki paling aktif, pelanggar, dan detail",()=>{
   process.env.NEXT_PUBLIC_APP_URL="https://chatpol-pp.vercel.app/";
   const output=weeklyReportMessage(snapshot());
-  assert.match(output,/^\[🚨 CHATPOL PP Report\]\n/);
+  assert.match(output,/^\[🚨 CHATPOL PP Report\]\n17-23 Agu 2026/);
   assert.match(output,/Paling Aktif:\nnibras \(18\/10\)/);
   assert.match(output,/Pelanggar:\n1\. fauzan \(7\/10\)\n2\. faiz \(2\/10\)/);
   assert.match(output,/Detail: https:\/\/chatpol-pp\.vercel\.app$/);

@@ -10,7 +10,6 @@ import {
 } from "@/lib/weekly";
 
 const HEADER = "[🚨 CHATPOL PP]";
-const SAFE_PREVIEW_LIMIT = 3;
 
 function dashboardUrl() {
   return process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") || null;
@@ -38,14 +37,11 @@ function detailSection() {
   return url ? `\n\nDetail: ${url}` : "";
 }
 
-function safePreviewLines(members: MemberCompliance[]) {
+function safeNumberedLines(members: MemberCompliance[]) {
   if (!members.length) return "Belum ada";
-
-  const shown = members.slice(0, SAFE_PREVIEW_LIMIT);
-  const remainder = members.length - shown.length;
-  const list = shown.map((member) => `${member.name} (${member.count})`).join(", ");
-
-  return remainder > 0 ? `${list}... +${remainder} lainnya` : list;
+  return members
+    .map((member, index) => `${index + 1}. ${member.name} (${member.count})`)
+    .join("\n");
 }
 
 function mostAndLeast(snapshot: ComplianceSnapshot) {
@@ -90,12 +86,7 @@ export function chatpolMessage(
 
   const pending = visual.pending.length
     ? visual.pending
-        .map(
-          (member) =>
-            `${member.name} (${member.count}, kurang ${
-              WEEKLY_MINIMUM - member.count
-            })`,
-        )
+        .map((member) => `${member.name} (${member.count}/${WEEKLY_MINIMUM})`)
         .join("\n")
     : "Semua aman";
 
@@ -104,9 +95,11 @@ export function chatpolMessage(
     ? null
     : "- Masih masa observasi (mulai di tengah minggu), belum ada penindakan.";
 
+  const url = dashboardUrl();
   const footerLines = [
-    ...(dashboardUrl() ? [`Detail: ${dashboardUrl()}`] : []),
-    `Update: ${formatDataTimestamp(snapshot.lastDataAt ?? now)}`,
+    ...(url ? ["Detail:", url] : []),
+    "Update:",
+    formatDataTimestamp(snapshot.lastDataAt ?? now),
   ];
 
   return (
@@ -114,13 +107,16 @@ export function chatpolMessage(
       HEADER,
       formatPeriod(snapshot.period),
       "",
-      `Aman (${visual.safe.length}):`,
-      safePreviewLines(visual.safe),
+      "Aman:",
+      safeNumberedLines(visual.safe),
       "",
-      `Belum aman (${visual.pending.length}):`,
+      "Belum aman:",
       pending,
       "",
-      `Teraktif: ${leaders.most} | Tersepi: ${leaders.least}`,
+      "Teraktif:",
+      leaders.most,
+      "Tersepi:",
+      leaders.least,
     ].join("\n") +
     notesSection([observationLine, registryLine(snapshot)]) +
     `\n\n${footerLines.join("\n")}`
@@ -147,8 +143,10 @@ export function personalMessage(
   return [
     HEADER,
     "",
-    `Nama: ${member.name} (${member.count}/${WEEKLY_MINIMUM})`,
-    `Status: ${status}`,
+    "Nama:",
+    `${member.name} (${member.count}/${WEEKLY_MINIMUM})`,
+    "Status:",
+    status,
   ].join("\n");
 }
 
@@ -168,19 +166,26 @@ export function rankMessage(
     "",
     ...ranking,
     "",
-    `Update: ${formatDataTimestamp(snapshot.lastDataAt ?? now)}`,
+    "Update:",
+    formatDataTimestamp(snapshot.lastDataAt ?? now),
   ].join("\n");
 }
 
 export function helpMessage() {
   return [
     "[🚨 CHATPOL PP Help]",
-    "!chatpol : Cek status grup minggu ini",
-    "!saya    : Cek jumlah bubble kamu",
-    "!rank    : Lihat urutan keaktifan grup",
-    "!help    : Daftar perintah ini",
     "",
-    `Aturan: minimal ${WEEKLY_MINIMUM} bubble/minggu (Senin 00:00 - Minggu 23:59 WIB).`,
+    "!chatpol:",
+    "Cek status grup minggu ini",
+    "!saya:",
+    "Cek jumlah bubble kamu",
+    "!rank:",
+    "Lihat urutan keaktifan grup",
+    "!help:",
+    "Daftar perintah ini",
+    "",
+    "Aturan:",
+    `minimal ${WEEKLY_MINIMUM} bubble/minggu (Senin 00:00 - Minggu 23:59 WIB).`,
   ].join("\n");
 }
 

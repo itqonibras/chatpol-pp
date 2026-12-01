@@ -43,21 +43,31 @@ export function complianceStatus(count: number, eligible: boolean) {
   return count >= WEEKLY_MINIMUM ? "safe" as const : "pending" as const;
 }
 
-const date = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: CHATPOL_TIME_ZONE });
-const dateTime = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: CHATPOL_TIME_ZONE });
+const date = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: CHATPOL_TIME_ZONE });
+const dateTime = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: CHATPOL_TIME_ZONE });
 
 export function formatPeriod(period: WeeklyPeriod) {
   const startParts = date.formatToParts(period.start);
   const endParts = date.formatToParts(period.endInclusive);
   const get = (parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? "";
-  const sameMonth = get(startParts, "month") === get(endParts, "month") && get(startParts, "year") === get(endParts, "year");
-  return sameMonth
-    ? `${get(startParts, "day")}–${get(endParts, "day")} ${get(endParts, "month")} ${get(endParts, "year")}`
-    : `${date.format(period.start)} – ${date.format(period.endInclusive)}`;
+  const startDay = get(startParts, "day");
+  const startMonth = get(startParts, "month");
+  const startYear = get(startParts, "year");
+  const endDay = get(endParts, "day");
+  const endMonth = get(endParts, "month");
+  const endYear = get(endParts, "year");
+
+  if (startMonth === endMonth && startYear === endYear) {
+    return `${startDay}-${endDay} ${endMonth} ${endYear}`;
+  }
+  if (startYear === endYear) {
+    return `${startDay} ${startMonth} - ${endDay} ${endMonth} ${endYear}`;
+  }
+  return `${startDay} ${startMonth} ${startYear} - ${endDay} ${endMonth} ${endYear}`;
 }
 
 export function formatDataTimestamp(value: Date) {
-  return `${dateTime.format(value).replace(" pukul ", " ")} WIB`;
+  return `${dateTime.format(value).replace(" pukul ", " ").replace(", ", " ")} WIB`;
 }
 
 export function remainingLabel(now: Date, endExclusive: Date) {
