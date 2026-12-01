@@ -29,6 +29,16 @@ export function previousWeeklyPeriod(instant: Date): WeeklyPeriod {
   return weeklyPeriodAt(new Date(weeklyPeriodAt(instant).start.getTime() - 1));
 }
 
+export function rollingLast7Days(instant: Date): WeeklyPeriod {
+  const start = new Date(instant.getTime() - WEEK_MS);
+  return {
+    key: "rolling-7d",
+    start,
+    endExclusive: instant,
+    endInclusive: new Date(instant.getTime() - 1),
+  };
+}
+
 export function nextFullPeriodStart(firstKnownAt: Date): Date {
   const period = weeklyPeriodAt(firstKnownAt);
   return firstKnownAt.getTime() === period.start.getTime() ? period.start : period.endExclusive;

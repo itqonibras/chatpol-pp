@@ -229,13 +229,14 @@ export function weeklyReportMessage(snapshot: ComplianceSnapshot) {
   );
 }
 
-export function podiumImageUrl(snapshot: ComplianceSnapshot) {
+export function podiumImageUrl(snapshot: ComplianceSnapshot, cacheBust?: string) {
   const base = dashboardUrl();
   if (!base || !base.startsWith("https://")) return null;
   const params = new URLSearchParams({
     scope: snapshot.scopeHash,
     week: snapshot.period.key,
   });
+  if (cacheBust) params.set("t", cacheBust);
   return `${base}/api/og/podium?${params.toString()}`;
 }
 
@@ -552,6 +553,7 @@ export function helpFlexMessage(): LineOutboundMessage {
 
 export function weeklyReportFlexMessage(
   snapshot: ComplianceSnapshot,
+  options?: { cacheBust?: string },
 ): LineOutboundMessage {
   const totals = complianceTotals(snapshot);
   const violators = totals.pending;
@@ -591,7 +593,7 @@ export function weeklyReportFlexMessage(
     title: formatPeriod(snapshot.period),
     altText: `CHATPOL PP Report (${formatPeriod(snapshot.period)})`,
     bodyContents,
-    heroUrl: podiumImageUrl(snapshot),
+    heroUrl: podiumImageUrl(snapshot, options?.cacheBust),
     includeDetailButton: true,
   });
 }

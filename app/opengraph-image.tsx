@@ -24,7 +24,7 @@ export default async function OpenGraphImage() {
           backgroundImage:
             "linear-gradient(180deg, #2b0a13 0%, #16060b 52%, #0c0406 100%)",
           color: "#faf3ea",
-          fontFamily: "Fraunces, Georgia, serif",
+          fontFamily: "Fraunces",
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
@@ -34,7 +34,7 @@ export default async function OpenGraphImage() {
               alignItems: "center",
               gap: "14px",
               fontSize: 24,
-              fontFamily: "Plus Jakarta Sans, sans-serif",
+              fontFamily: "Plus Jakarta Sans",
               color: "#e0b45a",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
@@ -56,7 +56,7 @@ export default async function OpenGraphImage() {
           <div
             style={{
               fontSize: 28,
-              fontFamily: "Plus Jakarta Sans, sans-serif",
+              fontFamily: "Plus Jakarta Sans",
               color: "#cbb4b9",
               lineHeight: 1.4,
             }}

@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 import { getCompliance, type MemberCompliance } from "@/lib/compliance";
 import { hasDatabase } from "@/lib/db";
 import { loadOgFonts } from "@/lib/og-fonts";
-import { formatPeriod, previousWeeklyPeriod, weeklyPeriodAt } from "@/lib/weekly";
+import { formatPeriod, previousWeeklyPeriod, rollingLast7Days, weeklyPeriodAt } from "@/lib/weekly";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +16,9 @@ function initials(name: string) {
 }
 
 function resolvePeriod(weekParam: string | null) {
+  if (weekParam === "rolling-7d") {
+    return rollingLast7Days(new Date());
+  }
   if (weekParam && /^\d{4}-\d{2}-\d{2}$/.test(weekParam)) {
     const parsed = new Date(`${weekParam}T12:00:00+07:00`);
     if (!Number.isNaN(parsed.getTime())) return weeklyPeriodAt(parsed);
@@ -156,7 +159,7 @@ function PodiumSlot({
                 fontSize: isFirst ? 36 : 30,
                 fontWeight: 700,
                 color: "#faf3ea",
-                fontFamily: "Plus Jakarta Sans, sans-serif",
+                fontFamily: "Plus Jakarta Sans",
               }}
             >
               {initials(member.name)}
@@ -247,7 +250,7 @@ function PodiumSlot({
               fontSize: 24,
               fontWeight: 700,
               color: "#faf3ea",
-              fontFamily: "Plus Jakarta Sans, sans-serif",
+              fontFamily: "Plus Jakarta Sans",
               maxWidth: "220px",
               overflow: "hidden",
               textOverflow: "ellipsis",
@@ -260,7 +263,7 @@ function PodiumSlot({
             style={{
               fontSize: 18,
               color: "#cbb4b9",
-              fontFamily: "Plus Jakarta Sans, sans-serif",
+              fontFamily: "Plus Jakarta Sans",
             }}
           >
             {member.count} pesan
@@ -304,7 +307,7 @@ export async function GET(request: Request) {
           backgroundImage:
             "linear-gradient(180deg, #3a0d19 0%, #1d070e 52%, #0c0406 100%)",
           color: "#faf3ea",
-          fontFamily: "Fraunces, Georgia, serif",
+          fontFamily: "Fraunces",
         }}
       >
         {/* Top title + period */}
@@ -329,7 +332,7 @@ export async function GET(request: Request) {
           <span
             style={{
               fontSize: 22,
-              fontFamily: "Plus Jakarta Sans, sans-serif",
+              fontFamily: "Plus Jakarta Sans",
               color: "#cbb4b9",
             }}
           >
@@ -381,6 +384,9 @@ export async function GET(request: Request) {
       width: 1200,
       height: 660,
       fonts,
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+      },
     },
   );
 }

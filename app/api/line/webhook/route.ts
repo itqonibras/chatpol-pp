@@ -17,7 +17,7 @@ import {
 } from "@/lib/messages";
 import { hmacHex, validLineSignature } from "@/lib/privacy";
 import { enrichMemberNames, markMembersLeft, refreshGroupRegistry, registerMembers, sourceId } from "@/lib/registry";
-import { nextFullPeriodStart, previousWeeklyPeriod, weeklyPeriodAt } from "@/lib/weekly";
+import { nextFullPeriodStart, rollingLast7Days, weeklyPeriodAt } from "@/lib/weekly";
 
 type LineEvent = {
   webhookEventId: string;
@@ -226,9 +226,13 @@ async function processCommand(event: LineEvent, scopeHash: string, userHash: str
       await timed("line reply", () => replyMessages(event.replyToken!, [helpFlexMessage()]));
     }
     if (command === "!dev-cron") {
-      const snapshot = await timed("db compliance", () => getCompliance(scopeHash, previousWeeklyPeriod(new Date())));
+      const snapshot = await timed("db compliance", () => getCompliance(scopeHash, rollingLast7Days(new Date())));
       if (!snapshot) return;
-      await timed("line reply", () => replyMessages(event.replyToken!, [weeklyReportFlexMessage(snapshot)]));
+      await timed("line reply", () =>
+        replyMessages(event.replyToken!, [
+          weeklyReportFlexMessage(snapshot, { cacheBust: String(Date.now()) }),
+        ]),
+      );
     }
   } catch (error) {
     console.warn(`webhook: optional command failed code=${safeFailureCode(error)}`);
