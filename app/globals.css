@@ -6,39 +6,32 @@
 
 :root {
   color-scheme: dark;
-  /* Calm Velvet Theater Palette: Deep Burgundy + Warm Cream + Muted Gold Accent */
-  --background: #1b080d;
+  /* Near-black with subtle deep red hint + Warm Cream + Muted Gold Accent */
+  --background: #0c0406;
   --foreground: #faf3ea;
-  --card: #280d14;
+  --card: #15070b;
   --card-foreground: #faf3ea;
-  --popover: #2d0f17;
+  --popover: #1a090e;
   --popover-foreground: #faf3ea;
   --primary: #e0b45a;
-  --primary-foreground: #1b080d;
-  --secondary: #3a141e;
+  --primary-foreground: #0c0406;
+  --secondary: #220d13;
   --secondary-foreground: #f6e7dc;
-  --muted: #32111a;
-  --muted-foreground: #d8c2c7;
-  --accent: #461924;
+  --muted: #1e0b10;
+  --muted-foreground: #cbb4b9;
+  --accent: #2c1119;
   --accent-foreground: #faf3ea;
   --destructive: #d96b6b;
-  --border: #51202c;
-  --input: #51202c;
+  --border: #2c1119;
+  --input: #2c1119;
   --ring: #e0b45a;
 
-  /* Chart tokens */
+  /* Chart tokens: current week (gold) vs previous week (muted velvet rose) */
   --chart-1: #e0b45a;
-  --chart-2: #a84458;
+  --chart-2: #7a2e40;
   --chart-3: #7cc99a;
   --chart-4: #d48c70;
-  --chart-5: #8a3142;
-
-  /* Semantic theater accents */
-  --curtain-deep: #240910;
-  --curtain-fold: #3c111c;
-  --curtain-highlight: #571b2a;
-  --stage-safe: #7cc99a;
-  --stage-warn: #e89b6c;
+  --chart-5: #5a1f2e;
 
   --radius: 0.75rem;
 }
@@ -81,9 +74,17 @@
   }
   html {
     scroll-behavior: smooth;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     @apply font-sans;
   }
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    display: none;
+  }
   body {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     @apply bg-background text-foreground;
   }
   button:not(:disabled),
@@ -99,114 +100,90 @@
   }
 }
 
-/* Soft velvet curtain backdrop for Section 1 */
-.theater-curtain {
-  background-color: var(--curtain-deep);
+/* Full-section blurred velvet curtain fading seamlessly into Section 2 background */
+.theater-curtain-bg {
+  background-color: #2c0a13;
   background-image:
     repeating-linear-gradient(
       90deg,
-      rgba(92, 27, 43, 0.22) 0px,
-      rgba(92, 27, 43, 0.22) 28px,
-      rgba(24, 6, 11, 0.34) 56px,
-      rgba(92, 27, 43, 0.22) 84px
+      rgba(116, 28, 48, 0.55) 0px,
+      rgba(116, 28, 48, 0.55) 36px,
+      rgba(22, 5, 10, 0.72) 72px,
+      rgba(116, 28, 48, 0.55) 108px
     ),
     radial-gradient(
-      ellipse 70% 55% at 38% 22%,
-      rgba(138, 42, 62, 0.28),
-      transparent 72%
+      ellipse 70% 55% at 38% 18%,
+      rgba(165, 44, 70, 0.4),
+      transparent 74%
     );
-}
-
-/* Calm theater valance drape at top of Section 1 */
-.curtain-valance {
-  background: repeating-linear-gradient(
-    90deg,
-    var(--curtain-fold) 0px,
-    var(--curtain-highlight) 32px,
-    var(--curtain-deep) 64px
+  filter: blur(12px);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.82) 42%,
+    rgba(0, 0, 0, 0) 100%
   );
-  border-bottom: 1px solid rgba(224, 180, 90, 0.28);
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.82) 42%,
+    rgba(0, 0, 0, 0) 100%
+  );
 }
 
-/* Gentle, calm animations for podium mascot limbs (respects pause & reduced motion) */
-@keyframes mascot-bob {
+/* Subtle custom scrollbar for ranking and compliance lists */
+.theater-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(203, 180, 185, 0.28) transparent;
+}
+
+/* Calm Kirby-style mascot animation: feet planted on podium; body, hands, and crown float together */
+@keyframes kirby-bob {
   0%, 100% {
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-4px);
+    transform: translateY(-6px);
   }
 }
 
-@keyframes arm-wave-left {
+@keyframes kirby-hand-left {
   0%, 100% {
-    transform: rotate(0deg);
+    transform: translateY(0px) rotate(-8deg);
   }
   50% {
-    transform: rotate(-14deg);
+    transform: translateY(-3px) rotate(-18deg);
   }
 }
 
-@keyframes arm-wave-right {
+@keyframes kirby-hand-right {
   0%, 100% {
-    transform: rotate(0deg);
+    transform: translateY(0px) rotate(8deg);
   }
   50% {
-    transform: rotate(14deg);
+    transform: translateY(-3px) rotate(18deg);
   }
 }
 
-@keyframes leg-step-left {
-  0%, 100% {
-    transform: translateY(0px) rotate(0deg);
-  }
-  50% {
-    transform: translateY(-3px) rotate(-6deg);
-  }
+.mascot-body {
+  animation: kirby-bob 3.2s ease-in-out infinite;
 }
 
-@keyframes leg-step-right {
-  0%, 100% {
-    transform: translateY(-3px) rotate(6deg);
-  }
-  50% {
-    transform: translateY(0px) rotate(0deg);
-  }
+.mascot-hand-left {
+  animation: kirby-hand-left 2.8s ease-in-out infinite;
 }
 
-.mascot-animated .mascot-body {
-  animation: mascot-bob 3.6s ease-in-out infinite;
-}
-
-.mascot-animated .mascot-arm-left {
-  transform-origin: 85% 50%;
-  animation: arm-wave-left 2.8s ease-in-out infinite;
-}
-
-.mascot-animated .mascot-arm-right {
-  transform-origin: 15% 50%;
-  animation: arm-wave-right 2.8s ease-in-out infinite;
-}
-
-.mascot-animated .mascot-leg-left {
-  transform-origin: 50% 10%;
-  animation: leg-step-left 3.2s ease-in-out infinite;
-}
-
-.mascot-animated .mascot-leg-right {
-  transform-origin: 50% 10%;
-  animation: leg-step-right 3.2s ease-in-out infinite;
+.mascot-hand-right {
+  animation: kirby-hand-right 2.8s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .mascot-animated .mascot-body,
-  .mascot-animated .mascot-arm-left,
-  .mascot-animated .mascot-arm-right,
-  .mascot-animated .mascot-leg-left,
-  .mascot-animated .mascot-leg-right {
+  .mascot-body,
+  .mascot-hand-left,
+  .mascot-hand-right {
     animation: none;
   }
 }

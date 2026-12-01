@@ -1,12 +1,12 @@
 import { complianceTotals, getCompliance, type MemberCompliance } from "@/lib/compliance";
 import { db, hasDatabase } from "@/lib/db";
 import { backfillMissingPictures } from "@/lib/registry";
-import { formatPeriod, previousWeeklyPeriod, remainingLabel, WEEKLY_MINIMUM, weeklyPeriodAt, type WeeklyPeriod } from "@/lib/weekly";
+import { CHATPOL_TIME_ZONE, formatPeriod, previousWeeklyPeriod, remainingLabel, WEEKLY_MINIMUM, weeklyPeriodAt, type WeeklyPeriod } from "@/lib/weekly";
 
 export type Leader = { rank:number;name:string;count:number;share:number;color:string };
 export type PodiumMember = { rank:number;userHash:string;name:string;pictureUrl:string|null;count:number };
 export type WeekOption = { key:string;label:string;isCurrent:boolean };
-export type DayStat = { day:string;value:number };
+export type DayStat = { day:string;value:number;previous:number };
 export type DashboardStats = {
   isDemo:boolean; scopeName:string; range:string; lastWeekRange:string;
   selectedWeekKey:string; isCurrentWeek:boolean; availableWeeks:WeekOption[];
@@ -18,6 +18,34 @@ export type DashboardStats = {
 
 const MAX_WEEK_OPTIONS = 12;
 const colors=["mint","peach","blue","violet"];
+
+const paddedDate = new Intl.DateTimeFormat("id-ID", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  timeZone: CHATPOL_TIME_ZONE,
+});
+
+function formatSelectorPeriod(period: WeeklyPeriod) {
+  const startParts = paddedDate.formatToParts(period.start);
+  const endParts = paddedDate.formatToParts(period.endInclusive);
+  const get = (parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  const startDay = get(startParts, "day");
+  const startMonth = get(startParts, "month");
+  const startYear = get(startParts, "year");
+  const endDay = get(endParts, "day");
+  const endMonth = get(endParts, "month");
+  const endYear = get(endParts, "year");
+
+  if (startMonth === endMonth && startYear === endYear) {
+    return `${startDay}-${endDay} ${endMonth} ${endYear}`;
+  }
+  if (startYear === endYear) {
+    return `${startDay} ${startMonth} - ${endDay} ${endMonth} ${endYear}`;
+  }
+  return `${startDay} ${startMonth} ${startYear} - ${endDay} ${endMonth} ${endYear}`;
+}
 
 const demoMembers: MemberCompliance[]=[
   {userHash:"1",name:"Nibras",pictureUrl:null,count:27,eligible:true,status:"safe",eligibleFrom:new Date(0)},
@@ -33,17 +61,25 @@ const demoLastWeekMembers: PodiumMember[]=demoMembers.map((m,index)=>({
   rank:index+1,userHash:m.userHash,name:m.name,pictureUrl:m.pictureUrl??null,count:m.count,
 }));
 const demoWeeks: WeekOption[]=[
-  {key:"2026-08-24",label:"24–30 Agustus 2026 (Minggu ini)",isCurrent:true},
-  {key:"2026-08-17",label:"17–23 Agustus 2026",isCurrent:false},
-  {key:"2026-08-10",label:"10–16 Agustus 2026",isCurrent:false},
+  {key:"2026-08-24",label:"Minggu ini",isCurrent:true},
+  {key:"2026-08-17",label:"17-23 Agu 2026",isCurrent:false},
+  {key:"2026-08-10",label:"10-16 Agu 2026",isCurrent:false},
 ];
 const demo: DashboardStats={
-  isDemo:true,scopeName:"Grup Contoh",range:"24–30 Agustus 2026",lastWeekRange:"17–23 Agustus 2026",
+  isDemo:true,scopeName:"Grup Contoh",range:"24-30 Agu 2026",lastWeekRange:"17-23 Agu 2026",
   selectedWeekKey:"2026-08-24",isCurrentWeek:true,availableWeeks:demoWeeks,
   total:89,change:12,
   leaders:demoMembers.map((m,index)=>({rank:index+1,name:m.name,count:m.count,share:Math.round(m.count/27*100),color:colors[index%colors.length]})),
   lastWeekMembers:demoLastWeekMembers,
-  week:[{day:"Sen",value:14},{day:"Sel",value:18},{day:"Rab",value:15},{day:"Kam",value:11},{day:"Jum",value:19},{day:"Sab",value:7},{day:"Min",value:5}],
+  week:[
+    {day:"Sen",value:14,previous:11},
+    {day:"Sel",value:18,previous:14},
+    {day:"Rab",value:15,previous:12},
+    {day:"Kam",value:11,previous:16},
+    {day:"Jum",value:19,previous:13},
+    {day:"Sab",value:7,previous:9},
+    {day:"Min",value:5,previous:4},
+  ],
   peak:{day:"Jumat",value:19},lastEventLabel:"Data demo",redeliveryCount:0,members:demoMembers,
   safeCount:4,pendingCount:4,exemptCount:0,enforced:true,registryComplete:true,reportedMemberCount:8,countdown:"2 hari 4 jam",minimum:WEEKLY_MINIMUM,
 };
@@ -76,7 +112,7 @@ export async function getDashboardStats(weekKey?: string): Promise<DashboardStat
       ...demo,
       selectedWeekKey: matched.key,
       isCurrentWeek: matched.isCurrent,
-      range: matched.label.replace(" (Minggu ini)", ""),
+      range: matched.isCurrent ? demo.range : matched.label,
       countdown: matched.isCurrent ? demo.countdown : "Periode selesai",
     };
   }
@@ -95,9 +131,9 @@ export async function getDashboardStats(weekKey?: string): Promise<DashboardStat
       ...demo,isDemo:false,scopeName:"Belum ada grup",
       range:formatPeriod(currentPeriod),lastWeekRange:formatPeriod(lastPeriod),
       selectedWeekKey:currentPeriod.key,isCurrentWeek:true,
-      availableWeeks:[{key:currentPeriod.key,label:`${formatPeriod(currentPeriod)} (Minggu ini)`,isCurrent:true}],
+      availableWeeks:[{key:currentPeriod.key,label:"Minggu ini",isCurrent:true}],
       total:0,change:null,members:[],leaders:[],lastWeekMembers:[],safeCount:0,pendingCount:0,exemptCount:0,
-      week:demo.week.map((d)=>({...d,value:0})),peak:{day:"Senin",value:0},
+      week:demo.week.map((d)=>({...d,value:0,previous:0})),peak:{day:"Senin",value:0},
       countdown:remainingLabel(now,currentPeriod.endExclusive),
     };
   }
@@ -107,7 +143,7 @@ export async function getDashboardStats(weekKey?: string): Promise<DashboardStat
   const weekPeriods=buildWeekPeriods(currentPeriod,earliestAt);
   const availableWeeks: WeekOption[]=weekPeriods.map((p,index)=>({
     key:p.key,
-    label:index===0 ? `${formatPeriod(p)} (Minggu ini)` : formatPeriod(p),
+    label:index===0 ? "Minggu ini" : formatSelectorPeriod(p),
     isCurrent:index===0,
   }));
   const period=weekPeriods.find((p)=>p.key===weekKey) ?? currentPeriod;
@@ -129,22 +165,35 @@ export async function getDashboardStats(weekKey?: string): Promise<DashboardStat
     rank:index+1,userHash:m.userHash,name:m.name,pictureUrl:resolvePicture(m),count:m.count,
   }));
 
-  const days=await sql`SELECT
-    extract(isodow from occurred_at AT TIME ZONE 'Asia/Jakarta')::int AS iso_day,
-    count(*)::int AS bubble_count
-    FROM message_events WHERE scope_hash=${scopeHash} AND NOT is_unsent AND occurred_at>=${period.start.toISOString()} AND occurred_at<${period.endExclusive.toISOString()}
-    GROUP BY 1 ORDER BY 1`;
   const previousStart=new Date(period.start.getTime()-7*86400000);
-  const totals=await sql`SELECT
-    count(*) FILTER(WHERE occurred_at>=${period.start.toISOString()} AND occurred_at<${period.endExclusive.toISOString()})::int current_count,
-    count(*) FILTER(WHERE occurred_at>=${previousStart.toISOString()} AND occurred_at<${period.start.toISOString()})::int previous_count
-    FROM message_events WHERE scope_hash=${scopeHash} AND NOT is_unsent`;
-  const ingestion=await sql`SELECT max(last_received_at) last_received_at,
-    (COALESCE(sum(GREATEST(delivery_attempts-1,0)),0)+count(*) FILTER(WHERE was_redelivered AND delivery_attempts=1))::int redelivery_count
-    FROM webhook_events WHERE scope_hash=${scopeHash}`;
+  const [days,prevDays,totals,ingestion]=await Promise.all([
+    sql`SELECT
+      extract(isodow from occurred_at AT TIME ZONE 'Asia/Jakarta')::int AS iso_day,
+      count(*)::int AS bubble_count
+      FROM message_events WHERE scope_hash=${scopeHash} AND NOT is_unsent AND occurred_at>=${period.start.toISOString()} AND occurred_at<${period.endExclusive.toISOString()}
+      GROUP BY 1 ORDER BY 1`,
+    sql`SELECT
+      extract(isodow from occurred_at AT TIME ZONE 'Asia/Jakarta')::int AS iso_day,
+      count(*)::int AS bubble_count
+      FROM message_events WHERE scope_hash=${scopeHash} AND NOT is_unsent AND occurred_at>=${previousStart.toISOString()} AND occurred_at<${period.start.toISOString()}
+      GROUP BY 1 ORDER BY 1`,
+    sql`SELECT
+      count(*) FILTER(WHERE occurred_at>=${period.start.toISOString()} AND occurred_at<${period.endExclusive.toISOString()})::int current_count,
+      count(*) FILTER(WHERE occurred_at>=${previousStart.toISOString()} AND occurred_at<${period.start.toISOString()})::int previous_count
+      FROM message_events WHERE scope_hash=${scopeHash} AND NOT is_unsent`,
+    sql`SELECT max(last_received_at) last_received_at,
+      (COALESCE(sum(GREATEST(delivery_attempts-1,0)),0)+count(*) FILTER(WHERE was_redelivered AND delivery_attempts=1))::int redelivery_count
+      FROM webhook_events WHERE scope_hash=${scopeHash}`,
+  ]);
+
   const names=["Sen","Sel","Rab","Kam","Jum","Sab","Min"],long=["Senin","Selasa","Rabu","Kamis","Jumat","Sabtu","Minggu"];
   const byDay=new Map(days.map((d)=>[Number(d.iso_day),Number(d.bubble_count)]));
-  const week=names.map((day,index)=>({day,value:byDay.get(index+1)??0}));
+  const prevByDay=new Map(prevDays.map((d)=>[Number(d.iso_day),Number(d.bubble_count)]));
+  const week=names.map((day,index)=>({
+    day,
+    value:byDay.get(index+1)??0,
+    previous:prevByDay.get(index+1)??0,
+  }));
   const max=Math.max(...snapshot.members.map((m)=>m.count),1);
   const leaders=snapshot.members.map((m,index)=>({rank:index+1,name:m.name,count:m.count,share:Math.round(m.count/max*100),color:colors[index%colors.length]}));
   const current=Number(totals[0]?.current_count??0),previous=Number(totals[0]?.previous_count??0);
