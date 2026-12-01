@@ -1,14 +1,16 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { WeeklyComparisonChart } from "@/components/weekly-comparison-chart";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -23,9 +25,12 @@ import {
 import type { DashboardStats } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
+const MOBILE_INITIAL_ITEMS = 5;
+
 export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [showAllMembers, setShowAllMembers] = useState(false);
 
   const pendingMembers = stats.members.filter(
     (member) => member.status === "pending",
@@ -34,6 +39,7 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
     (member) => member.status === "exempt",
   );
   const listMembers = stats.enforced ? pendingMembers : observationMembers;
+  const hasMoreMembers = listMembers.length > MOBILE_INITIAL_ITEMS;
 
   const selectedWeekLabel =
     stats.availableWeeks.find((w) => w.key === stats.selectedWeekKey)?.label ??
@@ -46,6 +52,7 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
 
   function handleWeekChange(value: string | null) {
     if (!value || value === stats.selectedWeekKey) return;
+    setShowAllMembers(false);
     const currentKey = stats.availableWeeks[0]?.key;
     const target =
       value === currentKey
@@ -60,11 +67,11 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
     <section
       id="analitik"
       aria-labelledby="analytics-title"
-      className="flex min-h-dvh flex-col bg-background lg:h-dvh lg:overflow-hidden"
+      className="flex flex-col bg-background lg:h-dvh lg:overflow-hidden"
     >
       <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6 lg:min-h-0 lg:py-7">
         {/* Section Header + Week Selector */}
-        <header className="flex flex-wrap items-start justify-between gap-3">
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h2
               id="analytics-title"
@@ -80,12 +87,12 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex w-full items-center gap-2.5 sm:w-auto">
             {isPending ? (
               <span
                 role="status"
                 aria-live="polite"
-                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+                className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
               >
                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                 Memuat...
@@ -99,7 +106,7 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
             >
               <SelectTrigger
                 aria-label="Pilih periode minggu"
-                className="min-h-10 min-w-48 bg-card tabular-nums"
+                className="min-h-10 w-full bg-card tabular-nums sm:w-auto sm:min-w-48"
               >
                 <SelectValue placeholder="Pilih minggu">
                   {selectedWeekLabel}
@@ -129,7 +136,7 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
           )}
         >
           {/* Summary Row: 3 Cards from Real Data */}
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
             <Card className="border-border/70 bg-card">
               <CardHeader className="pb-2">
                 <CardDescription>Total Pesan</CardDescription>
@@ -171,7 +178,7 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
             </Card>
           </div>
 
-          {/* Main Analytical Area: 2-Week Comparison Bar Chart (7 cols) + Scrollable Compliance List (5 cols) */}
+          {/* Main Analytical Area: 2-Week Comparison Line Chart (7 cols) + Compliance List (5 cols) */}
           <div className="grid flex-1 gap-4 lg:min-h-0 lg:grid-cols-12">
             <WeeklyComparisonChart
               data={stats.week}
@@ -199,7 +206,7 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
 
               <CardContent
                 data-lenis-prevent
-                className="theater-scroll flex-1 overflow-y-auto overscroll-contain pt-2 pb-4 lg:min-h-0"
+                className="theater-scroll flex-1 pt-2 pb-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"
               >
                 {listMembers.length > 0 ? (
                   <ul
@@ -210,7 +217,7 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
                         : "Progres warga dalam observasi"
                     }
                   >
-                    {listMembers.map((member) => {
+                    {listMembers.map((member, index) => {
                       const remaining = Math.max(
                         0,
                         stats.minimum - member.count,
@@ -220,7 +227,15 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
                         Math.round((member.count / stats.minimum) * 100),
                       );
                       return (
-                        <li key={member.userHash} className="space-y-1.5">
+                        <li
+                          key={member.userHash}
+                          className={cn(
+                            "space-y-1.5",
+                            !showAllMembers && index >= MOBILE_INITIAL_ITEMS
+                              ? "hidden lg:block"
+                              : "block",
+                          )}
+                        >
                           <div className="flex items-baseline justify-between gap-2 text-sm">
                             <span className="truncate font-medium text-foreground">
                               {member.name}
@@ -239,7 +254,7 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
                     })}
                   </ul>
                 ) : (
-                  <div className="flex h-full min-h-32 flex-col items-center justify-center text-center">
+                  <div className="flex min-h-24 flex-col items-center justify-center text-center lg:h-full">
                     <p className="font-medium text-foreground">
                       Semua warga sudah aman
                     </p>
@@ -250,6 +265,30 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
                   </div>
                 )}
               </CardContent>
+
+              {hasMoreMembers ? (
+                <CardFooter className="pt-0 pb-3 lg:hidden">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowAllMembers((prev) => !prev)}
+                    className="min-h-10 w-full gap-1.5 text-muted-foreground hover:text-foreground"
+                  >
+                    {showAllMembers ? (
+                      <>
+                        Sembunyikan
+                        <ChevronUp className="size-4" aria-hidden="true" />
+                      </>
+                    ) : (
+                      <>
+                        Tampilkan semua ({listMembers.length})
+                        <ChevronDown className="size-4" aria-hidden="true" />
+                      </>
+                    )}
+                  </Button>
+                </CardFooter>
+              ) : null}
             </Card>
           </div>
         </div>

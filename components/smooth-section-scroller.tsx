@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Lenis from "lenis";
 import { cn } from "@/lib/utils";
 
+const DESKTOP_MIN_WIDTH = 1024;
 const SECTIONS = [
   { id: "podium", label: "Panggung Juara Minggu Lalu" },
   { id: "analitik", label: "Analitik Minggu Ini" },
@@ -29,7 +30,7 @@ export function SmoothSectionScroller() {
     setActiveIndex(clamped);
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion || !lenisRef.current) {
+    if (reducedMotion || !lenisRef.current || window.innerWidth < DESKTOP_MIN_WIDTH) {
       el.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
       return;
     }
@@ -49,23 +50,41 @@ export function SmoothSectionScroller() {
   }, []);
 
   useEffect(() => {
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const desktopQuery = window.matchMedia(`(min-width: ${DESKTOP_MIN_WIDTH}px)`);
+    const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     let rafId = 0;
 
-    if (!reducedMotion) {
+    const stopLenis = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      lenisRef.current?.destroy();
+      lenisRef.current = null;
+    };
+
+    const syncLenis = () => {
+      if (!desktopQuery.matches || reducedMotionQuery.matches) {
+        stopLenis();
+        return;
+      }
+      if (lenisRef.current) return;
       const lenis = new Lenis({
         duration: 0.9,
         smoothWheel: true,
         easing: (t) => 1 - Math.pow(1 - t, 3),
       });
       lenisRef.current = lenis;
-
       const raf = (time: number) => {
         lenis.raf(time);
         rafId = window.requestAnimationFrame(raf);
       };
       rafId = window.requestAnimationFrame(raf);
-    }
+    };
+
+    syncLenis();
+    desktopQuery.addEventListener("change", syncLenis);
+    reducedMotionQuery.addEventListener("change", syncLenis);
 
     const elements = SECTIONS.map((s) => document.getElementById(s.id)).filter(
       (el): el is HTMLElement => Boolean(el),
@@ -89,7 +108,7 @@ export function SmoothSectionScroller() {
     elements.forEach((el) => observer.observe(el));
 
     const onWheel = (event: WheelEvent) => {
-      if (window.innerWidth < 1024) return;
+      if (!desktopQuery.matches) return;
       if (Math.abs(event.deltaY) < 18) return;
       if (isInsideLocalScrollArea(event.target)) return;
 
@@ -106,18 +125,18 @@ export function SmoothSectionScroller() {
 
     return () => {
       window.removeEventListener("wheel", onWheel);
+      desktopQuery.removeEventListener("change", syncLenis);
+      reducedMotionQuery.removeEventListener("change", syncLenis);
       observer.disconnect();
-      if (rafId) window.cancelAnimationFrame(rafId);
       if (unlockTimerRef.current) window.clearTimeout(unlockTimerRef.current);
-      lenisRef.current?.destroy();
-      lenisRef.current = null;
+      stopLenis();
     };
   }, [scrollToSection]);
 
   return (
     <nav
       aria-label="Navigasi bagian halaman"
-      className="fixed right-3 top-1/2 z-40 flex -translate-y-1/2 flex-col items-center gap-3 sm:right-5"
+      className="fixed right-5 top-1/2 z-40 hidden -translate-y-1/2 flex-col items-center gap-3 lg:flex"
     >
       {SECTIONS.map((section, index) => {
         const isActive = activeIndex === index;

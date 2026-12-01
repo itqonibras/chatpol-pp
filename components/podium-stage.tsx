@@ -1,16 +1,22 @@
 "use client";
 
+import { useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import type { PodiumMember } from "@/lib/stats";
 import { cn } from "@/lib/utils";
+
+const MOBILE_INITIAL_ITEMS = 5;
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -24,9 +30,9 @@ function CrownSvg() {
   return (
     <svg
       viewBox="0 0 64 38"
-      width={44}
-      height={26}
-      className="mx-auto mb-1"
+      width={40}
+      height={24}
+      className="mx-auto mb-1 sm:h-[26px] sm:w-[44px]"
       aria-hidden="true"
     >
       <path
@@ -52,7 +58,7 @@ function KirbyMascot({
   rank: 1 | 2 | 3;
 }) {
   const isFirst = rank === 1;
-  const avatarSize = isFirst ? "size-24 sm:size-28" : "size-20 sm:size-24";
+  const avatarSize = isFirst ? "size-16 sm:size-28" : "size-14 sm:size-24";
   const limbColor = isFirst
     ? "bg-[#E0B45A]"
     : rank === 2
@@ -65,17 +71,21 @@ function KirbyMascot({
       : "bg-[#A86F45]";
 
   return (
-    <div className="relative flex flex-col items-center select-none pb-5">
+    <div className="relative flex flex-col items-center select-none pb-4 sm:pb-5">
       {/* Floating upper body: crown + circular PP + round Kirby hands */}
       <div className="mascot-body relative z-10 flex flex-col items-center">
-        {isFirst ? <CrownSvg /> : <div className="h-[30px]" aria-hidden="true" />}
+        {isFirst ? (
+          <CrownSvg />
+        ) : (
+          <div className="h-[28px] sm:h-[30px]" aria-hidden="true" />
+        )}
 
         <div className="relative flex items-center justify-center">
           {/* Left round hand BEHIND the photo (z-0) for facing-left depth */}
           <span
             aria-hidden="true"
             className={cn(
-              "mascot-hand-left absolute -left-2.5 top-[56%] z-0 h-5 w-6 rounded-full",
+              "mascot-hand-left absolute -left-2 top-[56%] z-0 h-3.5 w-4 rounded-full sm:-left-2.5 sm:h-5 sm:w-6",
               backLimbColor,
             )}
           />
@@ -90,7 +100,7 @@ function KirbyMascot({
                 height={112}
               />
             ) : null}
-            <AvatarFallback className="bg-[#31121b] text-lg font-semibold text-[#faf3ea]">
+            <AvatarFallback className="bg-[#31121b] text-sm font-semibold text-[#faf3ea] sm:text-lg">
               {initials(member.name)}
             </AvatarFallback>
           </Avatar>
@@ -99,7 +109,7 @@ function KirbyMascot({
           <span
             aria-hidden="true"
             className={cn(
-              "mascot-hand-right absolute -right-2 top-[58%] z-20 h-5 w-6 rounded-full",
+              "mascot-hand-right absolute -right-1.5 top-[58%] z-20 h-3.5 w-4 rounded-full sm:-right-2 sm:h-5 sm:w-6",
               limbColor,
             )}
           />
@@ -109,12 +119,14 @@ function KirbyMascot({
       {/* Planted Kirby round feet resting directly on top of the podium (slightly separated from body) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 left-1/2 flex -translate-x-1/2 items-end gap-5"
+        className="pointer-events-none absolute bottom-0 left-1/2 flex -translate-x-1/2 items-end gap-3 sm:gap-5"
       >
-        {/* Left foot behind */}
-        <span className={cn("z-0 h-4 w-7 rounded-full", backLimbColor)} />
-        {/* Right foot in front */}
-        <span className={cn("z-20 h-4 w-7 rounded-full", limbColor)} />
+        <span
+          className={cn("z-0 h-3 w-5 rounded-full sm:h-4 sm:w-7", backLimbColor)}
+        />
+        <span
+          className={cn("z-20 h-3 w-5 rounded-full sm:h-4 sm:w-7", limbColor)}
+        />
       </div>
     </div>
   );
@@ -131,7 +143,9 @@ export function PodiumStage({
   members: PodiumMember[];
   isDemo: boolean;
 }) {
+  const [showAllRanking, setShowAllRanking] = useState(false);
   const topThree = members.slice(0, 3);
+  const hasMoreRanking = members.length > MOBILE_INITIAL_ITEMS;
 
   // Podium display order: 2nd (left), 1st (center), 3rd (right)
   const podiumSlots: Array<{
@@ -144,14 +158,14 @@ export function PodiumStage({
     {
       rank: 2,
       member: topThree[1],
-      pedestalHeight: "h-32 sm:h-40",
+      pedestalHeight: "h-28 sm:h-40",
       pedestalBg: "bg-[#26141b]",
       rankColor: "text-[#C8CDD3]",
     },
     {
       rank: 1,
       member: topThree[0],
-      pedestalHeight: "h-44 sm:h-52",
+      pedestalHeight: "h-36 sm:h-52",
       pedestalBg: "bg-[#4a3414]",
       rankColor: "text-[#E0B45A]",
     },
@@ -168,7 +182,7 @@ export function PodiumStage({
     <section
       id="podium"
       aria-labelledby="podium-title"
-      className="relative flex min-h-dvh flex-col overflow-hidden bg-background lg:h-dvh"
+      className="relative flex flex-col overflow-hidden bg-background lg:h-dvh"
     >
       {/* Full-section blurred red curtain fading seamlessly into Section 2 */}
       <div
@@ -176,13 +190,13 @@ export function PodiumStage({
         className="theater-curtain-bg pointer-events-none absolute -inset-x-6 -top-6 bottom-0"
       />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 px-4 pt-6 pb-0 sm:px-6 lg:grid lg:min-h-0 lg:grid-cols-12 lg:gap-6 lg:pt-8">
-        {/* Left 3/4: Title + Podium 1, 2, 3 flush to bottom */}
+      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 pt-6 pb-4 sm:px-6 lg:grid lg:min-h-0 lg:grid-cols-12 lg:gap-6 lg:pt-8 lg:pb-0">
+        {/* Left 3/4: Title + Podium 1, 2, 3 flush to bottom on desktop */}
         <div className="flex flex-col justify-between lg:col-span-9 lg:min-h-0">
           <header>
             <h1
               id="podium-title"
-              className="font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl"
+              className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-4xl"
             >
               Panggung Juara Minggu Lalu
             </h1>
@@ -198,36 +212,36 @@ export function PodiumStage({
             </div>
           </header>
 
-          {/* Podium Stage Floor flush to bottom edge of Section 1 */}
+          {/* Podium Stage Floor */}
           {topThree.length > 0 ? (
-            <div className="mt-8 flex flex-1 items-end justify-center gap-3 sm:gap-6 lg:mt-0">
+            <div className="mt-6 flex flex-1 items-end justify-center gap-2 sm:gap-6 lg:mt-0">
               {podiumSlots.map((slot) =>
                 slot.member ? (
                   <div
                     key={slot.member.userHash}
-                    className="flex w-1/3 max-w-[235px] flex-col items-center"
+                    className="flex w-1/3 max-w-[235px] min-w-0 flex-col items-center"
                   >
                     <KirbyMascot member={slot.member} rank={slot.rank} />
                     <div
                       className={cn(
-                        "flex w-full flex-col items-center justify-between rounded-t-2xl px-3 py-5 text-center",
+                        "flex w-full flex-col items-center justify-between rounded-t-2xl px-2 py-3 text-center sm:px-3 sm:py-5",
                         slot.pedestalHeight,
                         slot.pedestalBg,
                       )}
                     >
                       <span
                         className={cn(
-                          "font-heading text-2xl font-bold tabular-nums",
+                          "font-heading text-xl font-bold tabular-nums sm:text-2xl",
                           slot.rankColor,
                         )}
                       >
                         #{slot.rank}
                       </span>
                       <div className="w-full space-y-0.5">
-                        <p className="truncate text-base font-semibold text-foreground sm:text-lg">
+                        <p className="truncate text-sm font-semibold text-foreground sm:text-lg">
                           {slot.member.name}
                         </p>
-                        <p className="text-sm tabular-nums text-muted-foreground">
+                        <p className="text-xs tabular-nums text-muted-foreground sm:text-sm">
                           {slot.member.count} pesan
                         </p>
                       </div>
@@ -236,16 +250,16 @@ export function PodiumStage({
                 ) : (
                   <div
                     key={`empty-${slot.rank}`}
-                    className="flex w-1/3 max-w-[235px] flex-col items-center opacity-50"
+                    className="flex w-1/3 max-w-[235px] min-w-0 flex-col items-center opacity-50"
                   >
                     <div
                       className={cn(
-                        "flex w-full flex-col items-center justify-center rounded-t-2xl px-3 py-5 text-center",
+                        "flex w-full flex-col items-center justify-center rounded-t-2xl px-2 py-3 text-center sm:px-3 sm:py-5",
                         slot.pedestalHeight,
                         slot.pedestalBg,
                       )}
                     >
-                      <span className="font-heading text-xl text-muted-foreground">
+                      <span className="font-heading text-lg text-muted-foreground sm:text-xl">
                         #{slot.rank}
                       </span>
                       <p className="mt-1 text-xs text-muted-foreground">
@@ -257,7 +271,7 @@ export function PodiumStage({
               )}
             </div>
           ) : (
-            <Card className="my-auto border-0 bg-card/85 shadow-none">
+            <Card className="my-6 border-0 bg-card/85 shadow-none lg:my-auto">
               <CardHeader>
                 <CardTitle>Belum ada data minggu lalu</CardTitle>
                 <CardDescription>
@@ -269,8 +283,8 @@ export function PodiumStage({
           )}
         </div>
 
-        {/* Right 1/4: Simple borderless scrollable Final ranking card */}
-        <div className="flex flex-col pb-6 lg:col-span-3 lg:min-h-0">
+        {/* Right 1/4: Final ranking (scrollable on desktop, expandable on mobile) */}
+        <div className="flex flex-col lg:col-span-3 lg:min-h-0 lg:pb-6">
           <Card className="flex flex-1 flex-col border-0 bg-card/85 shadow-none lg:min-h-0">
             <CardHeader className="pb-2">
               <CardTitle className="font-heading text-lg">
@@ -280,17 +294,22 @@ export function PodiumStage({
 
             <CardContent
               data-lenis-prevent
-              className="theater-scroll flex-1 overflow-y-auto overscroll-contain pt-1 pb-4 lg:min-h-0"
+              className="theater-scroll flex-1 pt-1 pb-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"
             >
               {members.length > 0 ? (
                 <ol
                   className="space-y-2.5"
                   aria-label="Final ranking minggu lalu"
                 >
-                  {members.map((member) => (
+                  {members.map((member, index) => (
                     <li
                       key={member.userHash}
-                      className="flex items-center justify-between gap-3 py-0.5 text-sm"
+                      className={cn(
+                        "items-center justify-between gap-3 py-0.5 text-sm",
+                        !showAllRanking && index >= MOBILE_INITIAL_ITEMS
+                          ? "hidden lg:flex"
+                          : "flex",
+                      )}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span
@@ -312,11 +331,35 @@ export function PodiumStage({
                   ))}
                 </ol>
               ) : (
-                <div className="flex h-full min-h-32 items-center justify-center text-center text-sm text-muted-foreground">
+                <div className="flex min-h-24 items-center justify-center text-center text-sm text-muted-foreground lg:h-full">
                   Belum ada peserta tercatat minggu lalu.
                 </div>
               )}
             </CardContent>
+
+            {hasMoreRanking ? (
+              <CardFooter className="pt-0 pb-3 lg:hidden">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowAllRanking((prev) => !prev)}
+                  className="min-h-10 w-full gap-1.5 text-muted-foreground hover:text-foreground"
+                >
+                  {showAllRanking ? (
+                    <>
+                      Sembunyikan
+                      <ChevronUp className="size-4" aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      Tampilkan semua ({members.length})
+                      <ChevronDown className="size-4" aria-hidden="true" />
+                    </>
+                  )}
+                </Button>
+              </CardFooter>
+            ) : null}
           </Card>
         </div>
       </div>
