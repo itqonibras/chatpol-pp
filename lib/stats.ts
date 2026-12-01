@@ -1,5 +1,6 @@
 import { complianceTotals, getCompliance, type MemberCompliance } from "@/lib/compliance";
 import { db, hasDatabase } from "@/lib/db";
+import { backfillMissingPictures } from "@/lib/registry";
 import { formatPeriod, previousWeeklyPeriod, remainingLabel, WEEKLY_MINIMUM, weeklyPeriodAt, type WeeklyPeriod } from "@/lib/weekly";
 
 export type Leader = { rank:number;name:string;count:number;share:number;color:string };
@@ -81,7 +82,13 @@ export async function getDashboardStats(weekKey?: string): Promise<DashboardStat
   }
 
   const sql=db();
-  const scopes=await sql`SELECT scope_hash,observation_started_at FROM scopes WHERE is_active ORDER BY (kind='group') DESC,last_seen_at DESC LIMIT 1`;
+  const defaultGroupId=process.env.DEFAULT_GROUP_ID?.trim();
+  const pinnedScopes=defaultGroupId
+    ? await sql`SELECT scope_hash,observation_started_at FROM scopes WHERE raw_scope_id=${defaultGroupId} OR scope_hash=${defaultGroupId} LIMIT 1`
+    : [];
+  const scopes=pinnedScopes.length
+    ? pinnedScopes
+    : await sql`SELECT scope_hash,observation_started_at FROM scopes WHERE is_active ORDER BY (kind='group') DESC,last_seen_at DESC LIMIT 1`;
   const now=new Date(),currentPeriod=weeklyPeriodAt(now),lastPeriod=previousWeeklyPeriod(now);
   if (!scopes.length) {
     return {
@@ -112,8 +119,14 @@ export async function getDashboardStats(weekKey?: string): Promise<DashboardStat
   ]);
   if (!snapshot) return demo;
   const resolvedLastWeek = period.key===lastPeriod.key ? snapshot : lastWeekSnapshot;
+  const needsPictures =
+    snapshot.members.some((m) => !m.pictureUrl) ||
+    (resolvedLastWeek?.members ?? []).some((m) => !m.pictureUrl);
+  const backfilled = needsPictures ? await backfillMissingPictures(scopeHash) : new Map<string, string>();
+  const resolvePicture = (m: MemberCompliance) => m.pictureUrl ?? backfilled.get(m.userHash) ?? null;
+  const membersWithPictures = snapshot.members.map((m) => ({ ...m, pictureUrl: resolvePicture(m) }));
   const lastWeekMembers: PodiumMember[]=(resolvedLastWeek?.members ?? []).map((m,index)=>({
-    rank:index+1,userHash:m.userHash,name:m.name,pictureUrl:m.pictureUrl??null,count:m.count,
+    rank:index+1,userHash:m.userHash,name:m.name,pictureUrl:resolvePicture(m),count:m.count,
   }));
 
   const days=await sql`SELECT
@@ -143,7 +156,7 @@ export async function getDashboardStats(weekKey?: string): Promise<DashboardStat
     total:current,change:previous?Math.round((current-previous)/previous*100):null,
     leaders,lastWeekMembers,week,peak:{day:long[peakIndex],value:week[peakIndex].value},
     lastEventLabel:freshnessLabel(ingestion[0]?.last_received_at),redeliveryCount:Number(ingestion[0]?.redelivery_count??0),
-    members:snapshot.members,safeCount:compliance.safe.length,pendingCount:compliance.pending.length,exemptCount:compliance.exempt.length,
+    members:membersWithPictures,safeCount:compliance.safe.length,pendingCount:compliance.pending.length,exemptCount:compliance.exempt.length,
     enforced:snapshot.enforced,registryComplete:snapshot.registryComplete,reportedMemberCount:snapshot.reportedMemberCount,
     countdown:isCurrentWeek ? remainingLabel(now,period.endExclusive) : "Periode selesai",minimum:WEEKLY_MINIMUM,
   };

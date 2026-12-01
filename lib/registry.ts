@@ -72,3 +72,38 @@ export async function refreshGroupRegistry(scopeHash: string, groupId: string, o
     await sql`UPDATE scopes SET registry_complete=${complete},registry_source='webhook-fallback',member_count_reported=${count} WHERE scope_hash=${scopeHash}`;
   }
 }
+
+export async function backfillMissingPictures(scopeHash: string, limit = 25): Promise<Map<string, string>> {
+  const updated = new Map<string, string>();
+  if (!process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim()) return updated;
+  const sql = db();
+  const scopes = await sql`SELECT kind,raw_scope_id FROM scopes WHERE scope_hash=${scopeHash} LIMIT 1`;
+  const scope = scopes[0];
+  if (!scope?.raw_scope_id) return updated;
+  const rows = await sql`
+    SELECT user_hash,raw_user_id FROM participants
+    WHERE scope_hash=${scopeHash} AND picture_url IS NULL AND raw_user_id IS NOT NULL
+    ORDER BY last_seen_at DESC LIMIT ${limit}`;
+  if (!rows.length) return updated;
+  const kind = String(scope.kind) as LineSource["type"];
+  const rawScopeId = String(scope.raw_scope_id);
+  const baseSource: LineSource =
+    kind === "group" ? { type: "group", groupId: rawScopeId } :
+    kind === "room" ? { type: "room", roomId: rawScopeId } :
+    { type: "user" };
+  await Promise.allSettled(
+    rows.map(async (row) => {
+      const userHash = String(row.user_hash);
+      const rawUserId = String(row.raw_user_id);
+      const profile = await profileInfo({ ...baseSource, userId: rawUserId });
+      if (!profile?.pictureUrl && !profile?.displayName) return;
+      await sql`
+        UPDATE participants
+        SET display_name=COALESCE(${profile.displayName},display_name),
+            picture_url=COALESCE(${profile.pictureUrl},picture_url)
+        WHERE scope_hash=${scopeHash} AND user_hash=${userHash}`;
+      if (profile.pictureUrl) updated.set(userHash, profile.pictureUrl);
+    }),
+  );
+  return updated;
+}
