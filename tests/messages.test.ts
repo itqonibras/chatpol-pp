@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import type { ComplianceSnapshot, MemberCompliance } from "../lib/compliance.ts";
 import {
-  chatpolMessage, helpMessage, personalMessage, rankMessage, weeklyReportMessage,
+  chatpolMessage, helpMessage, personalMessage, rankMessage, weeklyReportFlexMessage, weeklyReportMessage,
 } from "../lib/messages.ts";
 import { weeklyPeriodAt } from "../lib/weekly.ts";
 
@@ -98,4 +98,16 @@ test("dashboard section dihilangkan jika env tidak tersedia dan parser memuat !h
   const route=await readFile(new URL("../app/api/line/webhook/route.ts",import.meta.url),"utf8");
   assert.match(route,/command === "!help"/);
   assert.match(route,/helpMessage\(\)/);
+  assert.match(route,/command === "!dev-cron"/);
+});
+
+test("weeklyReportFlexMessage menyertakan hero podium dan tombol detail saat HTTPS tersedia",()=>{
+  process.env.NEXT_PUBLIC_APP_URL="https://chatpol-pp.vercel.app/";
+  const flex=weeklyReportFlexMessage(snapshot());
+  assert.equal(flex.type,"flex");
+  if (flex.type==="flex") {
+    const hero=flex.contents.hero as { url?: string } | undefined;
+    assert.match(hero?.url ?? "",/^https:\/\/chatpol-pp\.vercel\.app\/api\/og\/podium\?scope=scope&week=2026-08-17$/);
+    assert.ok(flex.contents.footer);
+  }
 });

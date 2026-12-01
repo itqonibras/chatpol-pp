@@ -192,13 +192,27 @@ export async function scopeName(source: LineSource, timeoutMs = LINE_ENRICHMENT_
   return "Chat LINE";
 }
 
-export async function replyText(replyToken: string, text: string, timeoutMs = LINE_API_TIMEOUT_MS, transport?: LineTransport) {
+export type LineOutboundMessage =
+  | { type: "text"; text: string }
+  | { type: "image"; originalContentUrl: string; previewImageUrl: string }
+  | { type: "flex"; altText: string; contents: Record<string, unknown> };
+
+export async function replyMessages(
+  replyToken: string,
+  messages: LineOutboundMessage[],
+  timeoutMs = LINE_API_TIMEOUT_MS,
+  transport?: LineTransport,
+) {
   const response = await lineFetch("reply", "/message/reply", {
     method: "POST",
     headers: { "Content-Type":"application/json" },
-    body: JSON.stringify({ replyToken, messages:[{ type:"text", text }] }),
+    body: JSON.stringify({ replyToken, messages }),
   }, timeoutMs, transport);
   if (!response.ok) throw new LineApiError(response.status);
+}
+
+export async function replyText(replyToken: string, text: string, timeoutMs = LINE_API_TIMEOUT_MS, transport?: LineTransport) {
+  return replyMessages(replyToken, [{ type:"text", text }], timeoutMs, transport);
 }
 
 export async function pushText(to: string, text: string, retryKey: string) {

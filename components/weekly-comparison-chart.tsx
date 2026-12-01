@@ -1,6 +1,6 @@
 "use client";
 
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import {
   Card,
   CardContent,
@@ -49,37 +49,36 @@ export function WeeklyComparisonChart({
           config={chartConfig}
           className="h-56 w-full lg:h-full lg:max-h-[300px]"
         >
-          <BarChart
+          <LineChart
             accessibilityLayer
             data={data}
-            margin={{ top: 10, right: 12, left: -16, bottom: 0 }}
+            margin={{ top: 10, right: 12, left: -12, bottom: 0 }}
           >
             <CartesianGrid vertical={false} />
             <XAxis
               dataKey="day"
               tickLine={false}
-              tickMargin={10}
               axisLine={false}
+              tickMargin={8}
             />
             <YAxis tickLine={false} axisLine={false} allowDecimals={false} />
-            <ChartTooltip
-              cursor={false}
-              content={<ChartTooltipContent indicator="dashed" />}
-            />
+            <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
             <ChartLegend content={<ChartLegendContent />} />
-            <Bar
+            <Line
               dataKey="previous"
-              fill="var(--color-previous)"
-              radius={4}
-              maxBarSize={24}
+              type="monotone"
+              stroke="var(--color-previous)"
+              strokeWidth={2}
+              dot={false}
             />
-            <Bar
+            <Line
               dataKey="value"
-              fill="var(--color-value)"
-              radius={4}
-              maxBarSize={24}
+              type="monotone"
+              stroke="var(--color-value)"
+              strokeWidth={2}
+              dot={false}
             />
-          </BarChart>
+          </LineChart>
         </ChartContainer>
       </CardContent>
     </Card>

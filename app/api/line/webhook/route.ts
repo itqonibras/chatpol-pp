@@ -1,13 +1,13 @@
 import { after } from "next/server";
 import { db, isDatabaseTimeout } from "@/lib/db";
-import { lineFailureCode, profileInfo, replyText, scopeName, type LineSource } from "@/lib/line";
+import { lineFailureCode, profileInfo, replyMessages, replyText, scopeName, type LineSource } from "@/lib/line";
 import { getCompliance } from "@/lib/compliance";
 import { classifyMessage, type ChatpolCommand } from "@/lib/commands";
 import { messageEventKey } from "@/lib/idempotency";
-import { chatpolMessage, helpMessage, personalMessage, rankMessage } from "@/lib/messages";
+import { chatpolMessage, helpMessage, personalMessage, rankMessage, weeklyReportFlexMessage } from "@/lib/messages";
 import { hmacHex, validLineSignature } from "@/lib/privacy";
 import { enrichMemberNames, markMembersLeft, refreshGroupRegistry, registerMembers, sourceId } from "@/lib/registry";
-import { nextFullPeriodStart, weeklyPeriodAt } from "@/lib/weekly";
+import { nextFullPeriodStart, previousWeeklyPeriod, weeklyPeriodAt } from "@/lib/weekly";
 
 type LineEvent = {
   webhookEventId: string;
@@ -208,6 +208,11 @@ async function processCommand(event: LineEvent, scopeHash: string, userHash: str
     }
     if (command === "!help") {
       await timed("line reply", () => replyText(event.replyToken!, helpMessage()));
+    }
+    if (command === "!dev-cron") {
+      const snapshot = await timed("db compliance", () => getCompliance(scopeHash, previousWeeklyPeriod(new Date())));
+      if (!snapshot) return;
+      await timed("line reply", () => replyMessages(event.replyToken!, [weeklyReportFlexMessage(snapshot)]));
     }
   } catch (error) {
     console.warn(`webhook: optional command failed code=${safeFailureCode(error)}`);

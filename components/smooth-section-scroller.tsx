@@ -9,25 +9,8 @@ const SECTIONS = [
   { id: "analitik", label: "Analitik Minggu Ini" },
 ] as const;
 
-function canInnerScroll(target: EventTarget | null, deltaY: number) {
-  let node = target instanceof HTMLElement ? target : null;
-  while (node && node !== document.body) {
-    const style = window.getComputedStyle(node);
-    const overflowY = style.overflowY;
-    const isScrollable =
-      (overflowY === "auto" || overflowY === "scroll") &&
-      node.scrollHeight > node.clientHeight + 1;
-    if (isScrollable) {
-      if (deltaY > 0 && node.scrollTop + node.clientHeight < node.scrollHeight - 1) {
-        return true;
-      }
-      if (deltaY < 0 && node.scrollTop > 1) {
-        return true;
-      }
-    }
-    node = node.parentElement;
-  }
-  return false;
+function isInsideLocalScrollArea(target: EventTarget | null) {
+  return target instanceof HTMLElement && Boolean(target.closest("[data-lenis-prevent]"));
 }
 
 export function SmoothSectionScroller() {
@@ -108,7 +91,7 @@ export function SmoothSectionScroller() {
     const onWheel = (event: WheelEvent) => {
       if (window.innerWidth < 1024) return;
       if (Math.abs(event.deltaY) < 18) return;
-      if (canInnerScroll(event.target, event.deltaY)) return;
+      if (isInsideLocalScrollArea(event.target)) return;
 
       const direction = event.deltaY > 0 ? 1 : -1;
       const nextIndex = activeRef.current + direction;

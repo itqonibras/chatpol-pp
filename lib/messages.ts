@@ -3,6 +3,7 @@ import {
   type ComplianceSnapshot,
   type MemberCompliance,
 } from "@/lib/compliance";
+import type { LineOutboundMessage } from "@/lib/line";
 import {
   formatDataTimestamp,
   formatPeriod,
@@ -226,4 +227,161 @@ export function weeklyReportMessage(snapshot: ComplianceSnapshot) {
     notesSection([registryLine(snapshot)]) +
     detailSection()
   );
+}
+
+export function podiumImageUrl(snapshot: ComplianceSnapshot) {
+  const base = dashboardUrl();
+  if (!base || !base.startsWith("https://")) return null;
+  const params = new URLSearchParams({
+    scope: snapshot.scopeHash,
+    week: snapshot.period.key,
+  });
+  return `${base}/api/og/podium?${params.toString()}`;
+}
+
+export function weeklyReportFlexMessage(
+  snapshot: ComplianceSnapshot,
+): LineOutboundMessage {
+  const totals = complianceTotals(snapshot);
+  const violators = totals.pending;
+  const most = snapshot.members[0];
+  const mostActive = most
+    ? `${most.name} (${most.count}/${WEEKLY_MINIMUM})`
+    : "Belum ada data";
+
+  const violatorText = violators.length
+    ? violators
+        .map(
+          (member, index) =>
+            `${index + 1}. ${member.name} (${member.count}/${WEEKLY_MINIMUM})`,
+        )
+        .join("\n")
+    : "Tidak ada (semua aman).";
+
+  const note = registryLine(snapshot);
+  const heroUrl = podiumImageUrl(snapshot);
+  const url = dashboardUrl();
+
+  const bodyContents: Array<Record<string, unknown>> = [
+    {
+      type: "text",
+      text: "CHATPOL PP REPORT",
+      size: "xs",
+      weight: "bold",
+      color: "#e0b45a",
+    },
+    {
+      type: "text",
+      text: formatPeriod(snapshot.period),
+      size: "lg",
+      weight: "bold",
+      color: "#faf3ea",
+      margin: "xs",
+    },
+    {
+      type: "box",
+      layout: "vertical",
+      margin: "lg",
+      spacing: "xs",
+      contents: [
+        {
+          type: "text",
+          text: "Paling Aktif",
+          size: "xs",
+          color: "#cbb4b9",
+        },
+        {
+          type: "text",
+          text: mostActive,
+          size: "sm",
+          weight: "bold",
+          color: "#faf3ea",
+          wrap: true,
+        },
+      ],
+    },
+    {
+      type: "box",
+      layout: "vertical",
+      margin: "md",
+      spacing: "xs",
+      contents: [
+        {
+          type: "text",
+          text: "Pelanggar",
+          size: "xs",
+          color: "#cbb4b9",
+        },
+        {
+          type: "text",
+          text: violatorText,
+          size: "sm",
+          color: "#faf3ea",
+          wrap: true,
+        },
+      ],
+    },
+  ];
+
+  if (note) {
+    bodyContents.push({
+      type: "text",
+      text: note,
+      size: "xs",
+      color: "#cbb4b9",
+      wrap: true,
+      margin: "md",
+    });
+  }
+
+  const bubble: Record<string, unknown> = {
+    type: "bubble",
+    size: "mega",
+    body: {
+      type: "box",
+      layout: "vertical",
+      backgroundColor: "#15070b",
+      paddingAll: "18px",
+      contents: bodyContents,
+    },
+  };
+
+  if (heroUrl) {
+    bubble.hero = {
+      type: "image",
+      url: heroUrl,
+      size: "full",
+      aspectRatio: "20:11",
+      aspectMode: "cover",
+    };
+  }
+
+  if (url && url.startsWith("https://")) {
+    bubble.footer = {
+      type: "box",
+      layout: "vertical",
+      backgroundColor: "#15070b",
+      paddingAll: "14px",
+      paddingTop: "0px",
+      contents: [
+        {
+          type: "button",
+          style: "primary",
+          color: "#e0b45a",
+          height: "sm",
+          action: {
+            type: "uri",
+            label: "Lihat Detail",
+            uri: url,
+          },
+        },
+      ],
+    };
+  }
+
+  return {
+    type: "flex",
+    altText: `CHATPOL PP Report (${formatPeriod(snapshot.period)})`,
+    contents: bubble,
+  };
 }

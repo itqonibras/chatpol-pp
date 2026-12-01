@@ -4,6 +4,7 @@ export const CHATPOL_COMMANDS = [
   "!rank",
   "!bubble",
   "!help",
+  "!dev-cron",
 ] as const;
 
 export type ChatpolCommand = (typeof CHATPOL_COMMANDS)[number];

@@ -280,7 +280,7 @@ export function PodiumStage({
 
             <CardContent
               data-lenis-prevent
-              className="theater-scroll flex-1 overflow-y-auto pt-1 pb-4 lg:min-h-0"
+              className="theater-scroll flex-1 overflow-y-auto overscroll-contain pt-1 pb-4 lg:min-h-0"
             >
               {members.length > 0 ? (
                 <ol

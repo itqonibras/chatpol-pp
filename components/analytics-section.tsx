@@ -199,7 +199,7 @@ export function AnalyticsSection({ stats }: { stats: DashboardStats }) {
 
               <CardContent
                 data-lenis-prevent
-                className="theater-scroll flex-1 overflow-y-auto pt-2 pb-4 lg:min-h-0"
+                className="theater-scroll flex-1 overflow-y-auto overscroll-contain pt-2 pb-4 lg:min-h-0"
               >
                 {listMembers.length > 0 ? (
                   <ul
