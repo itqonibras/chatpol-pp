@@ -246,7 +246,7 @@ function flexSection(label: string, text: string, bold = false, margin: "md" | "
     margin,
     spacing: "xs",
     contents: [
-      { type: "text", text: label, size: "xs", color: "#cbb4b9" },
+      { type: "text", text: label, size: "sm", color: "#cbb4b9" },
       {
         type: "text",
         text,
@@ -280,7 +280,7 @@ function buildFlexCard({
     {
       type: "text",
       text: eyebrow,
-      size: "xs",
+      size: "sm",
       weight: "bold",
       color: "#e0b45a",
     },
@@ -289,12 +289,62 @@ function buildFlexCard({
     headerContents.push({
       type: "text",
       text: title,
-      size: "lg",
+      size: "sm",
       weight: "bold",
       color: "#faf3ea",
       margin: "xs",
     });
   }
+
+  const innerContents: Array<Record<string, unknown>> = [
+    ...headerContents,
+    ...bodyContents,
+  ];
+
+  const url = dashboardUrl();
+  if (includeDetailButton && url && url.startsWith("https://")) {
+    innerContents.push({
+      type: "box",
+      layout: "vertical",
+      margin: "lg",
+      backgroundColor: "#e0b45a",
+      cornerRadius: "8px",
+      paddingAll: "10px",
+      action: {
+        type: "uri",
+        label: "Lihat Detail",
+        uri: url,
+      },
+      contents: [
+        {
+          type: "text",
+          text: "Lihat Detail",
+          size: "sm",
+          weight: "bold",
+          color: "#15070b",
+          align: "center",
+        },
+      ],
+    });
+  }
+
+  // Single unified body container avoids LINE's 1px light seam between hero/body/footer blocks.
+  const rootContents: Array<Record<string, unknown>> = [];
+  if (heroUrl) {
+    rootContents.push({
+      type: "image",
+      url: heroUrl,
+      size: "full",
+      aspectRatio: "20:11",
+      aspectMode: "cover",
+    });
+  }
+  rootContents.push({
+    type: "box",
+    layout: "vertical",
+    paddingAll: "18px",
+    contents: innerContents,
+  });
 
   const bubble: Record<string, unknown> = {
     type: "bubble",
@@ -303,44 +353,10 @@ function buildFlexCard({
       type: "box",
       layout: "vertical",
       backgroundColor: "#15070b",
-      paddingAll: "18px",
-      contents: [...headerContents, ...bodyContents],
+      paddingAll: "0px",
+      contents: rootContents,
     },
   };
-
-  if (heroUrl) {
-    bubble.hero = {
-      type: "image",
-      url: heroUrl,
-      size: "full",
-      aspectRatio: "20:11",
-      aspectMode: "cover",
-    };
-  }
-
-  const url = dashboardUrl();
-  if (includeDetailButton && url && url.startsWith("https://")) {
-    bubble.footer = {
-      type: "box",
-      layout: "vertical",
-      backgroundColor: "#15070b",
-      paddingAll: "14px",
-      paddingTop: "0px",
-      contents: [
-        {
-          type: "button",
-          style: "primary",
-          color: "#e0b45a",
-          height: "sm",
-          action: {
-            type: "uri",
-            label: "Lihat Detail",
-            uri: url,
-          },
-        },
-      ],
-    };
-  }
 
   return { type: "flex", altText, contents: bubble };
 }
@@ -377,7 +393,7 @@ export function chatpolFlexMessage(
   bodyContents.push({
     type: "text",
     text: `Update: ${formatDataTimestamp(snapshot.lastDataAt ?? now)}`,
-    size: "xxs",
+    size: "sm",
     color: "#cbb4b9",
     margin: "lg",
   });
@@ -429,11 +445,11 @@ export function personalFlexMessage(
         margin: "md",
         spacing: "xs",
         contents: [
-          { type: "text", text: "Status", size: "xs", color: "#cbb4b9" },
+          { type: "text", text: "Status", size: "sm", color: "#cbb4b9" },
           {
             type: "text",
             text: isSafe ? "Aman." : "Belum aman.",
-            size: "md",
+            size: "sm",
             weight: "bold",
             color: isSafe ? "#7cc99a" : "#e89b6c",
           },
@@ -486,7 +502,7 @@ export function rankFlexMessage(
   rows.push({
     type: "text",
     text: `Update: ${formatDataTimestamp(snapshot.lastDataAt ?? now)}`,
-    size: "xxs",
+    size: "sm",
     color: "#cbb4b9",
     margin: "lg",
   });
@@ -515,7 +531,7 @@ export function helpFlexMessage(): LineOutboundMessage {
       margin: index === 0 ? "lg" : "sm",
       contents: [
         { type: "text", text: cmd, size: "sm", weight: "bold", color: "#e0b45a" },
-        { type: "text", text: desc, size: "xs", color: "#faf3ea", wrap: true },
+        { type: "text", text: desc, size: "sm", color: "#faf3ea", wrap: true },
       ],
     })),
     flexSection(
@@ -563,7 +579,7 @@ export function weeklyReportFlexMessage(
     bodyContents.push({
       type: "text",
       text: note,
-      size: "xs",
+      size: "sm",
       color: "#cbb4b9",
       wrap: true,
       margin: "md",

@@ -13,15 +13,16 @@ async function fetchGoogleFont(family: string, weight: 400 | 700): Promise<Array
       `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@${weight}&display=swap`,
       {
         headers: {
-          // Request TTF/WOFF directly compatible with Satori / next/og
-          "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+          // Legacy Safari UA makes Google Fonts serve TrueType (.ttf) compatible with next/og Satori.
+          "User-Agent":
+            "Mozilla/5.0 (Macintosh; U; Intel Mac OS X 10_6_8; en-us) AppleWebKit/533.21.1 (KHTML, like Gecko) Version/5.0.5 Safari/533.21.1",
         },
         signal: AbortSignal.timeout(4_000),
       },
     );
     if (!cssRes.ok) return null;
     const css = await cssRes.text();
-    const match = css.match(/src:\s*url\((https:[^)]+\.(?:ttf|woff))\)/i);
+    const match = css.match(/src:\s*url\((https:[^)]+)\)/i);
     if (!match?.[1]) return null;
     const fontRes = await fetch(match[1], { signal: AbortSignal.timeout(4_000) });
     if (!fontRes.ok) return null;

@@ -101,14 +101,16 @@ test("dashboard section dihilangkan jika env tidak tersedia dan parser memuat !h
   assert.match(route,/command === "!dev-cron"/);
 });
 
-test("weeklyReportFlexMessage menyertakan hero podium dan tombol detail saat HTTPS tersedia",()=>{
+test("weeklyReportFlexMessage menyertakan gambar podium dan tombol detail dalam 1 body tanpa seam",()=>{
   process.env.NEXT_PUBLIC_APP_URL="https://chatpol-pp.vercel.app/";
   const flex=weeklyReportFlexMessage(snapshot());
   assert.equal(flex.type,"flex");
   if (flex.type==="flex") {
-    const hero=flex.contents.hero as { url?: string } | undefined;
-    assert.match(hero?.url ?? "",/^https:\/\/chatpol-pp\.vercel\.app\/api\/og\/podium\?scope=scope&week=2026-08-17$/);
-    assert.ok(flex.contents.footer);
+    assert.equal(flex.contents.hero,undefined);
+    assert.equal(flex.contents.footer,undefined);
+    const body=flex.contents.body as { contents?: Array<{ type?: string; url?: string }> };
+    const image=body.contents?.find((item)=>item.type==="image");
+    assert.match(image?.url ?? "",/^https:\/\/chatpol-pp\.vercel\.app\/api\/og\/podium\?scope=scope&week=2026-08-17$/);
   }
 });
 
