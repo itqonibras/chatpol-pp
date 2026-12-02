@@ -25,7 +25,7 @@ import {
   getRepeatViolators,
   syncViolationsForPeriod,
 } from "@/lib/violations";
-import { nextFullPeriodStart, rollingLast7Days, weeklyPeriodAt } from "@/lib/weekly";
+import { nextFullPeriodStart, previousWeeklyPeriod, weeklyPeriodAt } from "@/lib/weekly";
 
 type LineEvent = {
   webhookEventId: string;
@@ -259,7 +259,7 @@ async function processCommand(
       await timed("line reply", () => replyMessages(event.replyToken!, [settingsFlexMessage(scopeHash, settings)]));
     }
     if (command === "!dev-cron") {
-      const snapshot = await timed("db compliance", () => getCompliance(scopeHash, rollingLast7Days(new Date())));
+      const snapshot = await timed("db compliance", () => getCompliance(scopeHash, previousWeeklyPeriod(new Date())));
       if (!snapshot) return;
       await syncViolationsForPeriod(snapshot).catch(() => {});
       await timed("line reply", () =>

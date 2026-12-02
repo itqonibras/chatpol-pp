@@ -46,28 +46,35 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, reason: outcome.reason }, { status });
   }
 
-  // Notify LINE group in 2 separate messages (processing first, then verdict card)
+  // Notify LINE group in background (processing first, then verdict card) without blocking or failing web response
   if (hasDatabase()) {
-    const sql = db();
-    const scopes = await sql`SELECT raw_scope_id FROM scopes WHERE scope_hash=${scopeHash} AND raw_scope_id IS NOT NULL LIMIT 1`;
-    const rawScopeId = scopes[0]?.raw_scope_id ? String(scopes[0].raw_scope_id) : null;
-    if (rawScopeId) {
-      const startRetryKey = await lineRetryUuid(`spin-start:${scopeHash}:${outcome.periodStart}:${outcome.spinToken}`);
-      const verdictRetryKey = await lineRetryUuid(`spin-verdict:${scopeHash}:${outcome.periodStart}:${outcome.spinToken}`);
-      await pushText(rawScopeId, punishmentProcessingMessage("Seseorang lewat dashboard"), startRetryKey).catch(() => {});
-      after(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 2_500));
-        await pushMessages(
-          rawScopeId,
-          [punishmentVerdictFlexMessage(scopeHash, outcome.periodLabel, outcome.results)],
-          verdictRetryKey,
-        ).catch(() => {});
-      });
+    try {
+      const sql = db();
+      const scopes = await sql`SELECT raw_scope_id FROM scopes WHERE scope_hash=${scopeHash} AND raw_scope_id IS NOT NULL LIMIT 1`;
+      const rawScopeId = scopes[0]?.raw_scope_id ? String(scopes[0].raw_scope_id) : null;
+      if (rawScopeId) {
+        const startRetryKey = await lineRetryUuid(`spin-start:${scopeHash}:${outcome.periodStart}:${outcome.spinToken}`);
+        const verdictRetryKey = await lineRetryUuid(`spin-verdict:${scopeHash}:${outcome.periodStart}:${outcome.spinToken}`);
+        after(async () => {
+          await pushText(rawScopeId, punishmentProcessingMessage("Seseorang lewat dashboard"), startRetryKey).catch(() => {});
+          await new Promise((resolve) => setTimeout(resolve, 2_500));
+          await pushMessages(
+            rawScopeId,
+            [punishmentVerdictFlexMessage(scopeHash, outcome.periodLabel, outcome.results)],
+            verdictRetryKey,
+          ).catch(() => {});
+        });
+      }
+    } catch {
+      // Verdict is already committed in DB; never fail the web response on notification error.
     }
   }
 
   const records = await getViolationRecords(scopeHash);
-  return Response.json({ ok: true, results: outcome.results, periodLabel: outcome.periodLabel, records });
+  return Response.json(
+    { ok: true, results: outcome.results, periodLabel: outcome.periodLabel, records },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function PATCH(request: Request) {

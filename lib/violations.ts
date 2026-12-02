@@ -152,6 +152,10 @@ export async function getRepeatViolators(scopeHash: string, limit = 20): Promise
   }
 }
 
+function toDate(value: unknown): Date {
+  return value instanceof Date ? value : new Date(String(value));
+}
+
 export async function getViolationRecords(scopeHash: string, limit = 30): Promise<ViolationRecord[]> {
   if (!hasDatabase()) return DEMO_VIOLATION_RECORDS;
   const sql = db();
@@ -166,7 +170,7 @@ export async function getViolationRecords(scopeHash: string, limit = 30): Promis
       ORDER BY v.period_start DESC, v.status ASC, p.display_name ASC
       LIMIT ${limit}`;
     return rows.map((row) => {
-      const start = new Date(String(row.period_start));
+      const start = toDate(row.period_start);
       return {
         periodStart: start.toISOString(),
         periodLabel: formatPeriod(weeklyPeriodAt(start)),
@@ -177,8 +181,8 @@ export async function getViolationRecords(scopeHash: string, limit = 30): Promis
         minimumRequired: Number(row.minimum_required),
         punishmentText: row.punishment_text ? String(row.punishment_text) : null,
         status: row.status === "done" ? "done" : "pending",
-        assignedAt: row.assigned_at ? new Date(String(row.assigned_at)).toISOString() : null,
-        completedAt: row.completed_at ? new Date(String(row.completed_at)).toISOString() : null,
+        assignedAt: row.assigned_at ? toDate(row.assigned_at).toISOString() : null,
+        completedAt: row.completed_at ? toDate(row.completed_at).toISOString() : null,
       };
     });
   } catch {
@@ -250,8 +254,8 @@ export async function executeWeeklyPunishmentSpin(
     FROM weekly_violations v
     JOIN participants p ON p.scope_hash=v.scope_hash AND p.user_hash=v.user_hash
     WHERE v.scope_hash=${scopeHash}
-      AND v.period_start >= (${periodStartIso}::timestamptz - interval '1 millisecond')
-      AND v.period_start <= (${periodStartIso}::timestamptz + interval '1 millisecond')
+      AND v.period_start >= (${periodStartIso}::timestamptz - interval '1 second')
+      AND v.period_start <= (${periodStartIso}::timestamptz + interval '1 second')
     ORDER BY p.display_name ASC`;
 
   if (!rows.length) {
@@ -279,8 +283,8 @@ export async function executeWeeklyPunishmentSpin(
             assigned_at=now(),
             completed_at=NULL
         WHERE scope_hash=${scopeHash}
-          AND period_start >= (${periodStartIso}::timestamptz - interval '1 millisecond')
-          AND period_start <= (${periodStartIso}::timestamptz + interval '1 millisecond')
+          AND period_start >= (${periodStartIso}::timestamptz - interval '1 second')
+          AND period_start <= (${periodStartIso}::timestamptz + interval '1 second')
           AND user_hash=${item.userHash}
           AND punishment_text IS NULL
         RETURNING user_hash`,
@@ -330,7 +334,7 @@ export async function setPunishmentStatus(
     SET status=${status},
         completed_at=${status === "done" ? new Date().toISOString() : null}
     WHERE scope_hash=${scopeHash}
-      AND period_start >= (${periodStart}::timestamptz - interval '1 millisecond')
-      AND period_start <= (${periodStart}::timestamptz + interval '1 millisecond')
+      AND period_start >= (${periodStart}::timestamptz - interval '1 second')
+      AND period_start <= (${periodStart}::timestamptz + interval '1 second')
       AND user_hash=${userHash}`;
 }
