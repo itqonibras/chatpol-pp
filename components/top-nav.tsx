@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 export function TopNav({
@@ -9,6 +12,15 @@ export function TopNav({
   authQuery?: string;
   showSpin?: boolean;
 }) {
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   const items: Array<{
     id: "dashboard" | "spin" | "settings";
     label: string;
@@ -24,7 +36,12 @@ export function TopNav({
   return (
     <nav
       aria-label="Navigasi utama"
-      className="pointer-events-none fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-center px-4"
+      className={cn(
+        "fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-center px-4 transition-colors duration-200",
+        scrolled
+          ? "border-b border-border/60 bg-background lg:pointer-events-none lg:border-transparent lg:bg-transparent"
+          : "pointer-events-none bg-transparent",
+      )}
     >
       <div className="pointer-events-auto flex items-center gap-6 text-sm">
         {items.map((item) => {
