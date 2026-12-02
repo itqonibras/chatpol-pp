@@ -72,3 +72,39 @@ export function isValidAdminKey(input: string | undefined | null) {
   if (!candidate) return false;
   return safeEqual(candidate, adminKey());
 }
+
+export type ResolvedAccess =
+  | { ok: true; isAdmin: boolean; scopeHash?: string; accessToken?: string; adminKey?: string }
+  | { ok: false; reason: "missing" | "invalid" | "expired" };
+
+export function resolveRequestAccess({
+  token,
+  admin,
+  scope,
+  dbEnabled,
+}: {
+  token?: string | null;
+  admin?: string | null;
+  scope?: string | null;
+  dbEnabled: boolean;
+}): ResolvedAccess {
+  if (!dbEnabled) {
+    return { ok: true, isAdmin: isValidAdminKey(admin), scopeHash: scope?.trim() || "demo" };
+  }
+  if (isValidAdminKey(admin)) {
+    return {
+      ok: true,
+      isAdmin: true,
+      scopeHash: scope?.trim() || undefined,
+      adminKey: admin?.trim() || undefined,
+    };
+  }
+  const verified = verifyDashboardToken(token);
+  if (!verified.ok) return verified;
+  return {
+    ok: true,
+    isAdmin: false,
+    scopeHash: verified.scopeHash,
+    accessToken: token?.trim() || undefined,
+  };
+}

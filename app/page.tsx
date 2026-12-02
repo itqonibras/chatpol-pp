@@ -71,6 +71,12 @@ export default async function Home({
     return <AccessDenied reason="not_found" />;
   }
 
+  const navParams = new URLSearchParams();
+  if (accessToken) navParams.set("t", accessToken);
+  if (isAdmin && admin) navParams.set("admin", admin);
+  if (isAdmin && stats.scopeHash) navParams.set("scope", stats.scopeHash);
+  const authQuery = navParams.toString() ? `?${navParams.toString()}` : "";
+
   return (
     <main id="main-content">
       <SmoothSectionScroller />
@@ -79,6 +85,8 @@ export default async function Home({
         lastWeekRange={stats.lastWeekRange}
         members={stats.lastWeekMembers}
         isDemo={stats.isDemo}
+        authQuery={authQuery}
+        punishmentEnabled={stats.punishmentEnabled}
         adminKey={isAdmin ? admin : undefined}
         selectedScopeHash={stats.scopeHash}
         availableGroups={stats.availableGroups}

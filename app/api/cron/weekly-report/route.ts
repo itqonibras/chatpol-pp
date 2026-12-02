@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { lineRetryUuid, weeklyReportIdentity } from "@/lib/idempotency";
 import { pushMessages } from "@/lib/line";
 import { weeklyReportFlexMessage } from "@/lib/messages";
+import { syncViolationsForPeriod } from "@/lib/violations";
 import { previousWeeklyPeriod } from "@/lib/weekly";
 
 export const runtime = "nodejs";
@@ -19,6 +20,7 @@ export async function GET(request: Request) {
   const scopes = await sql`
     SELECT scope_hash,raw_scope_id FROM scopes
     WHERE kind='group' AND is_active AND raw_scope_id IS NOT NULL
+      AND COALESCE(weekly_report_enabled, true)
       AND first_enforcement_period_start<=${period.start.toISOString()}`;
   let sent = 0, skipped = 0, failed = 0;
 
@@ -31,7 +33,9 @@ export async function GET(request: Request) {
       ON CONFLICT(scope_hash,period_start) DO NOTHING RETURNING scope_hash`;
     if (!claimed.length) { skipped++; continue; }
     const snapshot = await getCompliance(scopeHash,period);
-    if (!snapshot?.enforced) { skipped++; continue; }
+    if (!snapshot) { skipped++; continue; }
+    if (!snapshot.enforced && snapshot.complianceEnabled) { skipped++; continue; }
+    await syncViolationsForPeriod(snapshot).catch(() => {});
     try {
       let lastError: unknown;
       for (let attempt=1;attempt<=3;attempt++) {

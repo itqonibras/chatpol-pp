@@ -1,0 +1,186 @@
+import { complianceTotals, type ComplianceSnapshot } from "@/lib/compliance";
+import { db, hasDatabase } from "@/lib/db";
+import { formatPeriod, weeklyPeriodAt } from "@/lib/weekly";
+
+export type RepeatViolator = {
+  userHash: string;
+  name: string;
+  pictureUrl: string | null;
+  violationCount: number;
+  pendingPunishments: number;
+};
+
+export type ViolationRecord = {
+  periodStart: string;
+  periodLabel: string;
+  userHash: string;
+  name: string;
+  pictureUrl: string | null;
+  messageCount: number;
+  minimumRequired: number;
+  punishmentText: string | null;
+  status: "pending" | "done";
+  assignedAt: string | null;
+  completedAt: string | null;
+};
+
+export const DEMO_REPEAT_VIOLATORS: RepeatViolator[] = [
+  { userHash: "8", name: "Bagas", pictureUrl: null, violationCount: 5, pendingPunishments: 1 },
+  { userHash: "7", name: "Raka", pictureUrl: null, violationCount: 3, pendingPunishments: 1 },
+  { userHash: "6", name: "Dimas", pictureUrl: null, violationCount: 2, pendingPunishments: 0 },
+  { userHash: "5", name: "Faiz", pictureUrl: null, violationCount: 1, pendingPunishments: 0 },
+];
+
+export const DEMO_VIOLATION_RECORDS: ViolationRecord[] = [
+  {
+    periodStart: "2026-08-16T17:00:00.000Z",
+    periodLabel: "17-23 Agu 2026",
+    userHash: "8",
+    name: "Bagas",
+    pictureUrl: null,
+    messageCount: 0,
+    minimumRequired: 10,
+    punishmentText: null,
+    status: "pending",
+    assignedAt: null,
+    completedAt: null,
+  },
+  {
+    periodStart: "2026-08-16T17:00:00.000Z",
+    periodLabel: "17-23 Agu 2026",
+    userHash: "7",
+    name: "Raka",
+    pictureUrl: null,
+    messageCount: 4,
+    minimumRequired: 10,
+    punishmentText: "Traktir kopi atau es teh pas nongkrong",
+    status: "pending",
+    assignedAt: "2026-08-24T01:00:00.000Z",
+    completedAt: null,
+  },
+  {
+    periodStart: "2026-08-09T17:00:00.000Z",
+    periodLabel: "10-16 Agu 2026",
+    userHash: "6",
+    name: "Dimas",
+    pictureUrl: null,
+    messageCount: 6,
+    minimumRequired: 10,
+    punishmentText: "Bikin pantun minta maaf di grup",
+    status: "done",
+    assignedAt: "2026-08-17T02:00:00.000Z",
+    completedAt: "2026-08-18T10:00:00.000Z",
+  },
+];
+
+export async function syncViolationsForPeriod(snapshot: ComplianceSnapshot) {
+  if (!hasDatabase() || !snapshot.enforced || !snapshot.complianceEnabled) return;
+  const totals = complianceTotals(snapshot);
+  if (!totals.pending.length) return;
+  const sql = db();
+  const periodStart = snapshot.period.start.toISOString();
+  await sql.transaction((tx) =>
+    totals.pending.map(
+      (member) => tx`
+        INSERT INTO weekly_violations(scope_hash, period_start, user_hash, message_count, minimum_required)
+        VALUES(${snapshot.scopeHash}, ${periodStart}, ${member.userHash}, ${member.count}, ${snapshot.weeklyMinimum})
+        ON CONFLICT(scope_hash, period_start, user_hash) DO NOTHING`,
+    ),
+  );
+}
+
+export async function getRepeatViolators(scopeHash: string, limit = 20): Promise<RepeatViolator[]> {
+  if (!hasDatabase()) return DEMO_REPEAT_VIOLATORS;
+  const sql = db();
+  try {
+    const rows = await sql`
+      SELECT v.user_hash, p.display_name, p.picture_url,
+        count(*)::int AS violation_count,
+        count(*) FILTER (WHERE v.status='pending')::int AS pending_punishments
+      FROM weekly_violations v
+      JOIN participants p ON p.scope_hash=v.scope_hash AND p.user_hash=v.user_hash
+      WHERE v.scope_hash=${scopeHash}
+      GROUP BY v.user_hash, p.display_name, p.picture_url
+      ORDER BY violation_count DESC, pending_punishments DESC, p.display_name ASC
+      LIMIT ${limit}`;
+    return rows.map((row) => ({
+      userHash: String(row.user_hash),
+      name: String(row.display_name),
+      pictureUrl: row.picture_url ? String(row.picture_url) : null,
+      violationCount: Number(row.violation_count),
+      pendingPunishments: Number(row.pending_punishments),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function getViolationRecords(scopeHash: string, limit = 30): Promise<ViolationRecord[]> {
+  if (!hasDatabase()) return DEMO_VIOLATION_RECORDS;
+  const sql = db();
+  try {
+    const rows = await sql`
+      SELECT v.period_start, v.user_hash, p.display_name, p.picture_url,
+        v.message_count, v.minimum_required, v.punishment_text, v.status,
+        v.assigned_at, v.completed_at
+      FROM weekly_violations v
+      JOIN participants p ON p.scope_hash=v.scope_hash AND p.user_hash=v.user_hash
+      WHERE v.scope_hash=${scopeHash}
+      ORDER BY v.period_start DESC, v.status ASC, p.display_name ASC
+      LIMIT ${limit}`;
+    return rows.map((row) => {
+      const start = new Date(String(row.period_start));
+      return {
+        periodStart: start.toISOString(),
+        periodLabel: formatPeriod(weeklyPeriodAt(start)),
+        userHash: String(row.user_hash),
+        name: String(row.display_name),
+        pictureUrl: row.picture_url ? String(row.picture_url) : null,
+        messageCount: Number(row.message_count),
+        minimumRequired: Number(row.minimum_required),
+        punishmentText: row.punishment_text ? String(row.punishment_text) : null,
+        status: row.status === "done" ? "done" : "pending",
+        assignedAt: row.assigned_at ? new Date(String(row.assigned_at)).toISOString() : null,
+        completedAt: row.completed_at ? new Date(String(row.completed_at)).toISOString() : null,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function assignPunishment(
+  scopeHash: string,
+  periodStart: string,
+  userHash: string,
+  punishmentText: string,
+) {
+  const cleaned = punishmentText.trim().slice(0, 140);
+  if (!cleaned || !hasDatabase()) return;
+  const sql = db();
+  await sql`
+    INSERT INTO weekly_violations(scope_hash, period_start, user_hash, punishment_text, status, assigned_at)
+    VALUES(${scopeHash}, ${periodStart}, ${userHash}, ${cleaned}, 'pending', now())
+    ON CONFLICT(scope_hash, period_start, user_hash) DO UPDATE SET
+      punishment_text=excluded.punishment_text,
+      status='pending',
+      assigned_at=now(),
+      completed_at=NULL`;
+}
+
+export async function setPunishmentStatus(
+  scopeHash: string,
+  periodStart: string,
+  userHash: string,
+  status: "pending" | "done",
+) {
+  if (!hasDatabase()) return;
+  const sql = db();
+  await sql`
+    UPDATE weekly_violations
+    SET status=${status},
+        completed_at=${status === "done" ? new Date().toISOString() : null}
+    WHERE scope_hash=${scopeHash}
+      AND period_start=${periodStart}
+      AND user_hash=${userHash}`;
+}

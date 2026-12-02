@@ -3,9 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { isValidAdminKey, signDashboardToken, verifyDashboardToken } from "../lib/access-token.ts";
 import type { ComplianceSnapshot, MemberCompliance } from "../lib/compliance.ts";
+import { DEFAULT_GROUP_SETTINGS } from "../lib/group-settings.ts";
 import {
-  chatpolFlexMessage, chatpolMessage, helpFlexMessage, helpMessage, personalFlexMessage, personalMessage, rankFlexMessage, rankMessage, weeklyReportFlexMessage, weeklyReportMessage,
+  chatpolFlexMessage, chatpolMessage, helpFlexMessage, helpMessage, personalFlexMessage, personalMessage, rankFlexMessage, rankMessage, reminderFlexMessage, repeatViolatorsFlexMessage, settingsFlexMessage, spinFlexMessage, weeklyReportFlexMessage, weeklyReportMessage,
 } from "../lib/messages.ts";
+import { DEMO_REPEAT_VIOLATORS } from "../lib/violations.ts";
 import { weeklyPeriodAt } from "../lib/weekly.ts";
 
 const period=weeklyPeriodAt(new Date("2026-08-20T00:00:00Z"));
@@ -18,7 +20,7 @@ const members: MemberCompliance[]=[
 
 function snapshot(overrides: Partial<ComplianceSnapshot>={}): ComplianceSnapshot {
   return {
-    scopeHash:"scope",scopeName:"Grup",period,enforced:true,registryComplete:true,
+    scopeHash:"scope",scopeName:"Grup",period,enforced:true,weeklyMinimum:10,complianceEnabled:true,punishmentEnabled:true,registryComplete:true,
     reportedMemberCount:members.length,members,lastDataAt:new Date("2026-08-20T08:00:00Z"),...overrides,
   };
 }
@@ -122,6 +124,10 @@ test("flex message !dev-chatpol, !dev-saya, !dev-rank, dan !dev-help valid",()=>
   assert.equal(personalFlexMessage(snapshot(),"missing").type,"flex");
   assert.equal(rankFlexMessage(snapshot()).type,"flex");
   assert.equal(helpFlexMessage().type,"flex");
+  assert.equal(spinFlexMessage(snapshot()).type,"flex");
+  assert.equal(repeatViolatorsFlexMessage("scope",DEMO_REPEAT_VIOLATORS).type,"flex");
+  assert.equal(settingsFlexMessage("scope",DEFAULT_GROUP_SETTINGS).type,"flex");
+  assert.equal(reminderFlexMessage(snapshot()).type,"flex");
 });
 
 test("signed dashboard token terkunci per grup, menolak manipulasi/expired, dan admin key valid",()=>{

@@ -48,9 +48,9 @@ export function isEnforcedPeriod(period: WeeklyPeriod, enforcementStartsAt: Date
   return Boolean(enforcementStartsAt) && period.start.getTime() >= new Date(enforcementStartsAt!).getTime();
 }
 
-export function complianceStatus(count: number, eligible: boolean) {
+export function complianceStatus(count: number, eligible: boolean, minimum = WEEKLY_MINIMUM) {
   if (!eligible) return "exempt" as const;
-  return count >= WEEKLY_MINIMUM ? "safe" as const : "pending" as const;
+  return count >= minimum ? "safe" as const : "pending" as const;
 }
 
 const date = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: CHATPOL_TIME_ZONE });

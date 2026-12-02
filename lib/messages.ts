@@ -4,10 +4,13 @@ import {
   type ComplianceSnapshot,
   type MemberCompliance,
 } from "@/lib/compliance";
+import type { GroupSettings } from "@/lib/group-settings";
 import type { LineOutboundMessage } from "@/lib/line";
+import type { RepeatViolator } from "@/lib/violations";
 import {
   formatDataTimestamp,
   formatPeriod,
+  remainingLabel,
   WEEKLY_MINIMUM,
 } from "@/lib/weekly";
 
@@ -17,11 +20,12 @@ function dashboardUrl() {
   return process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") || null;
 }
 
-export function signedDashboardUrl(scopeHash: string) {
+export function signedDashboardUrl(scopeHash: string, path = "/") {
   const base = dashboardUrl();
   if (!base || !base.startsWith("https://")) return null;
   const token = signDashboardToken(scopeHash);
-  return `${base}/?t=${encodeURIComponent(token)}`;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${base}${normalizedPath}?t=${encodeURIComponent(token)}`;
 }
 
 function registryLine(snapshot: ComplianceSnapshot) {
@@ -76,15 +80,11 @@ function mostAndLeast(snapshot: ComplianceSnapshot) {
  * di domain/business logic dan weekly report.
  */
 function visualCompliance(snapshot: ComplianceSnapshot) {
-  const safe = snapshot.members.filter(
-    (member) => member.count >= WEEKLY_MINIMUM,
-  );
+  const min = snapshot.weeklyMinimum ?? WEEKLY_MINIMUM;
+  const safe = snapshot.members.filter((member) => member.count >= min);
+  const pending = snapshot.members.filter((member) => member.count < min);
 
-  const pending = snapshot.members.filter(
-    (member) => member.count < WEEKLY_MINIMUM,
-  );
-
-  return { safe, pending };
+  return { safe, pending, min };
 }
 
 export function chatpolMessage(
@@ -275,6 +275,7 @@ function buildFlexCard({
   bodyContents,
   heroUrl,
   detailUrl,
+  buttonLabel = "Lihat Detail",
   size = "mega",
 }: {
   eyebrow: string;
@@ -283,6 +284,7 @@ function buildFlexCard({
   bodyContents: Array<Record<string, unknown>>;
   heroUrl?: string | null;
   detailUrl?: string | null;
+  buttonLabel?: string;
   size?: "kilo" | "mega";
 }): LineOutboundMessage {
   const headerContents: Array<Record<string, unknown>> = [
@@ -320,13 +322,13 @@ function buildFlexCard({
       paddingAll: "10px",
       action: {
         type: "uri",
-        label: "Lihat Detail",
+        label: buttonLabel,
         uri: detailUrl,
       },
       contents: [
         {
           type: "text",
-          text: "Lihat Detail",
+          text: buttonLabel,
           size: "sm",
           weight: "bold",
           color: "#15070b",
@@ -374,25 +376,34 @@ export function chatpolFlexMessage(
   now = new Date(),
 ): LineOutboundMessage {
   const visual = visualCompliance(snapshot);
+  const min = visual.min;
   const pending = visual.pending.length
     ? visual.pending
-        .map((member) => `${member.name} (${member.count}/${WEEKLY_MINIMUM})`)
+        .map((member) => `${member.name} (${member.count}/${min})`)
         .join("\n")
     : "Semua aman";
   const leaders = mostAndLeast(snapshot);
   const notes = [
-    snapshot.enforced
-      ? null
-      : "- Masih masa observasi (mulai di tengah minggu), belum ada penindakan.",
+    snapshot.complianceEnabled === false
+      ? "- Batas minimal pesan sedang nonaktif (mode leaderboard)."
+      : snapshot.enforced
+        ? null
+        : "- Masih masa observasi (mulai di tengah minggu), belum ada penindakan.",
     registryLine(snapshot),
   ].filter((line): line is string => Boolean(line));
 
-  const bodyContents: Array<Record<string, unknown>> = [
-    flexSection("Aman", safeNumberedLines(visual.safe), false, "lg"),
-    flexSection("Belum aman", pending),
-    flexSection("Teraktif", leaders.most, true),
-    flexSection("Tersepi", leaders.least),
-  ];
+  const bodyContents: Array<Record<string, unknown>> =
+    snapshot.complianceEnabled === false
+      ? [
+          flexSection("Teraktif", leaders.most, true, "lg"),
+          flexSection("Tersepi", leaders.least),
+        ]
+      : [
+          flexSection("Aman", safeNumberedLines(visual.safe), false, "lg"),
+          flexSection("Belum aman", pending),
+          flexSection("Teraktif", leaders.most, true),
+          flexSection("Tersepi", leaders.least),
+        ];
 
   if (notes.length) {
     bodyContents.push(flexSection("Catatan", notes.join("\n")));
@@ -420,6 +431,7 @@ export function personalFlexMessage(
   userHash: string,
 ): LineOutboundMessage {
   const member = snapshot.members.find((item) => item.userHash === userHash);
+  const min = snapshot.weeklyMinimum ?? WEEKLY_MINIMUM;
 
   if (!member) {
     return buildFlexCard({
@@ -439,12 +451,15 @@ export function personalFlexMessage(
     });
   }
 
-  const isSafe = member.count >= WEEKLY_MINIMUM;
+  const isSafe = snapshot.complianceEnabled === false || member.count >= min;
 
   return buildFlexCard({
     eyebrow: "CHATPOL PP",
-    title: `${member.name} (${member.count}/${WEEKLY_MINIMUM})`,
-    altText: `CHATPOL PP: ${member.name} (${member.count}/${WEEKLY_MINIMUM}) - ${isSafe ? "Aman" : "Belum aman"}`,
+    title:
+      snapshot.complianceEnabled === false
+        ? `${member.name} (${member.count} pesan)`
+        : `${member.name} (${member.count}/${min})`,
+    altText: `CHATPOL PP: ${member.name} (${member.count}/${min}) - ${isSafe ? "Aman" : "Belum aman"}`,
     size: "kilo",
     bodyContents: [
       {
@@ -456,7 +471,12 @@ export function personalFlexMessage(
           { type: "text", text: "Status", size: "sm", color: "#cbb4b9" },
           {
             type: "text",
-            text: isSafe ? "Aman." : "Belum aman.",
+            text:
+              snapshot.complianceEnabled === false
+                ? "Mode bebas (target nonaktif)."
+                : isSafe
+                  ? "Aman."
+                  : "Belum aman.",
             size: "sm",
             weight: "bold",
             color: isSafe ? "#7cc99a" : "#e89b6c",
@@ -529,6 +549,9 @@ export function helpFlexMessage(): LineOutboundMessage {
     ["!chatpol", "Cek status grup minggu ini"],
     ["!saya", "Cek jumlah bubble kamu"],
     ["!rank", "Lihat urutan keaktifan grup"],
+    ["!residivis", "Daftar warga paling sering melanggar"],
+    ["!spin", "Putar roda hukuman untuk pelanggar"],
+    ["!setting", "Atur target pesan & daftar hukuman grup"],
     ["!help", "Daftar perintah ini"],
   ];
 
@@ -543,8 +566,8 @@ export function helpFlexMessage(): LineOutboundMessage {
       ],
     })),
     flexSection(
-      "Aturan",
-      `Minimal ${WEEKLY_MINIMUM} bubble/minggu (Senin 00:00 - Minggu 23:59 WIB).`,
+      "Periode",
+      "Senin 00:00 - Minggu 23:59 WIB (target bisa diubah di !setting).",
       false,
       "lg",
     ),
@@ -553,8 +576,153 @@ export function helpFlexMessage(): LineOutboundMessage {
   return buildFlexCard({
     eyebrow: "CHATPOL PP HELP",
     title: "Daftar Perintah",
-    altText: "CHATPOL PP Help: !chatpol, !saya, !rank, !help",
+    altText: "CHATPOL PP Help: !chatpol, !saya, !rank, !residivis, !spin, !setting",
     bodyContents,
+  });
+}
+
+export function spinFlexMessage(snapshot: ComplianceSnapshot): LineOutboundMessage {
+  const totals = complianceTotals(snapshot);
+  const violators = totals.pending;
+  const min = snapshot.weeklyMinimum ?? WEEKLY_MINIMUM;
+
+  if (snapshot.punishmentEnabled === false) {
+    return buildFlexCard({
+      eyebrow: "CHATPOL PP SPIN",
+      title: formatPeriod(snapshot.period),
+      altText: "CHATPOL PP: Sistem hukuman sedang dinonaktifkan untuk grup ini.",
+      size: "kilo",
+      bodyContents: [
+        flexSection(
+          "Status",
+          "Sistem hukuman sedang nonaktif di grup ini. Aktifkan lagi lewat !setting.",
+          false,
+          "lg",
+        ),
+      ],
+      detailUrl: signedDashboardUrl(snapshot.scopeHash, "/settings"),
+      buttonLabel: "Buka Pengaturan",
+    });
+  }
+
+  const listText = violators.length
+    ? violators
+        .map((member, index) => `${index + 1}. ${member.name} (${member.count}/${min})`)
+        .join("\n")
+    : "Tidak ada pelanggar minggu lalu. Semua aman.";
+
+  return buildFlexCard({
+    eyebrow: "CHATPOL PP SPIN",
+    title: `Sidang ${formatPeriod(snapshot.period)}`,
+    altText: `CHATPOL PP Spin (${formatPeriod(snapshot.period)})`,
+    bodyContents: [
+      flexSection("Daftar Terdakwa", listText, false, "lg"),
+    ],
+    detailUrl: signedDashboardUrl(snapshot.scopeHash, "/spin"),
+    buttonLabel: "Putar Roda Hukuman",
+  });
+}
+
+export function repeatViolatorsFlexMessage(
+  scopeHash: string,
+  violators: RepeatViolator[],
+): LineOutboundMessage {
+  const bodyContents: Array<Record<string, unknown>> = violators.length
+    ? violators.slice(0, 10).map((item, index) => ({
+        type: "box",
+        layout: "horizontal",
+        margin: index === 0 ? "lg" : "sm",
+        contents: [
+          {
+            type: "text",
+            text: `${index + 1}. ${item.name}`,
+            size: "sm",
+            color: "#faf3ea",
+            flex: 4,
+            wrap: true,
+          },
+          {
+            type: "text",
+            text: `${item.violationCount}x`,
+            size: "sm",
+            weight: "bold",
+            color: index === 0 ? "#e89b6c" : "#faf3ea",
+            align: "end",
+            flex: 1,
+          },
+        ],
+      }))
+    : [
+        flexSection(
+          "Catatan",
+          "Belum ada warga yang tercatat melanggar di grup ini.",
+          false,
+          "lg",
+        ),
+      ];
+
+  return buildFlexCard({
+    eyebrow: "CHATPOL PP RESIDIVIS",
+    title: "Paling Sering Melanggar",
+    altText: "CHATPOL PP: Daftar warga paling sering melanggar",
+    bodyContents,
+    detailUrl: signedDashboardUrl(scopeHash, "/"),
+  });
+}
+
+export function settingsFlexMessage(
+  scopeHash: string,
+  settings: GroupSettings,
+): LineOutboundMessage {
+  const bodyContents: Array<Record<string, unknown>> = [
+    flexSection(
+      "Batas Minimal Pesan",
+      settings.complianceEnabled
+        ? `Aktif (${settings.weeklyMinimum} pesan / minggu)`
+        : "Nonaktif (mode leaderboard saja)",
+      true,
+      "lg",
+    ),
+    flexSection(
+      "Sistem Hukuman",
+      settings.punishmentEnabled
+        ? `Aktif (${settings.punishments.length} pilihan hukuman)`
+        : "Nonaktif",
+    ),
+    flexSection(
+      "Laporan Mingguan",
+      settings.weeklyReportEnabled ? "Aktif" : "Nonaktif",
+    ),
+  ];
+
+  return buildFlexCard({
+    eyebrow: "CHATPOL PP SETTING",
+    title: "Pengaturan Grup",
+    altText: "CHATPOL PP: Pengaturan Grup",
+    bodyContents,
+    detailUrl: signedDashboardUrl(scopeHash, "/settings"),
+    buttonLabel: "Buka Pengaturan",
+  });
+}
+
+export function reminderFlexMessage(
+  snapshot: ComplianceSnapshot,
+  now = new Date(),
+): LineOutboundMessage {
+  const pending = complianceTotals(snapshot).pending;
+  const min = snapshot.weeklyMinimum ?? WEEKLY_MINIMUM;
+  const listText = pending
+    .map((member, index) => `${index + 1}. ${member.name} (${member.count}/${min})`)
+    .join("\n");
+
+  return buildFlexCard({
+    eyebrow: "CHATPOL PP PATROLI",
+    title: `Sisa ${remainingLabel(now, snapshot.period.endExclusive)}`,
+    altText: `CHATPOL PP: ${pending.length} warga belum memenuhi batas minggu ini.`,
+    bodyContents: [
+      flexSection("Masih Rawan Sidang", listText, false, "lg"),
+    ],
+    detailUrl: signedDashboardUrl(snapshot.scopeHash, "/"),
   });
 }
 
@@ -562,21 +730,27 @@ export function weeklyReportFlexMessage(
   snapshot: ComplianceSnapshot,
   options?: { cacheBust?: string },
 ): LineOutboundMessage {
+  const min = snapshot.weeklyMinimum ?? WEEKLY_MINIMUM;
   const totals = complianceTotals(snapshot);
   const violators = totals.pending;
   const most = snapshot.members[0];
   const mostActive = most
-    ? `${most.name} (${most.count}/${WEEKLY_MINIMUM})`
+    ? snapshot.complianceEnabled === false
+      ? `${most.name} (${most.count} pesan)`
+      : `${most.name} (${most.count}/${min})`
     : "Belum ada data";
 
-  const violatorText = violators.length
-    ? violators
-        .map(
-          (member, index) =>
-            `${index + 1}. ${member.name} (${member.count}/${WEEKLY_MINIMUM})`,
-        )
-        .join("\n")
-    : "Tidak ada (semua aman).";
+  const violatorText =
+    snapshot.complianceEnabled === false
+      ? "Batas minimal dinonaktifkan (mode leaderboard)."
+      : violators.length
+        ? violators
+            .map(
+              (member, index) =>
+                `${index + 1}. ${member.name} (${member.count}/${min})`,
+            )
+            .join("\n")
+        : "Tidak ada (semua aman).";
 
   const note = registryLine(snapshot);
   const bodyContents: Array<Record<string, unknown>> = [

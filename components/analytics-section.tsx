@@ -41,6 +41,7 @@ export function AnalyticsSection({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [showAllMembers, setShowAllMembers] = useState(false);
+  const [rightTab, setRightTab] = useState<"compliance" | "residivis">("compliance");
 
   const pendingMembers = stats.members.filter(
     (member) => member.status === "pending",
@@ -49,7 +50,9 @@ export function AnalyticsSection({
     (member) => member.status === "exempt",
   );
   const listMembers = stats.enforced ? pendingMembers : observationMembers;
-  const hasMoreMembers = listMembers.length > MOBILE_INITIAL_ITEMS;
+  const activeCount =
+    rightTab === "compliance" ? listMembers.length : stats.repeatViolators.length;
+  const hasMoreMembers = activeCount > MOBILE_INITIAL_ITEMS;
 
   const selectedWeekLabel =
     stats.availableWeeks.find((w) => w.key === stats.selectedWeekKey)?.label ??
@@ -191,7 +194,23 @@ export function AnalyticsSection({
             </Card>
           </div>
 
-          {/* Main Analytical Area: 2-Week Comparison Line Chart (7 cols) + Compliance List (5 cols) */}
+          {/* Weekly Fun Titles Strip (Kalong, Pejuang Deadline, Langganan Sidang) */}
+          {stats.weeklyTitles.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {stats.weeklyTitles.map((item) => (
+                <div
+                  key={item.title}
+                  className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-card px-3 py-1.5 text-xs"
+                >
+                  <span className="font-semibold text-primary">{item.title}</span>
+                  <span className="font-medium text-foreground">{item.holder}</span>
+                  <span className="text-muted-foreground">· {item.detail}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {/* Main Analytical Area: 2-Week Comparison Line Chart (7 cols) + Compliance / Residivis Card (5 cols) */}
           <div className="grid flex-1 gap-4 lg:min-h-0 lg:grid-cols-12">
             <WeeklyComparisonChart
               data={stats.week}
@@ -200,20 +219,47 @@ export function AnalyticsSection({
 
             <Card className="flex flex-col border-border/70 bg-card lg:col-span-5 lg:min-h-0">
               <CardHeader className="pb-2">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="font-heading text-lg">
-                    {stats.enforced ? "Belum Aman" : "Progres Observasi"}
-                  </CardTitle>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={rightTab === "compliance" ? "secondary" : "ghost"}
+                      onClick={() => {
+                        setRightTab("compliance");
+                        setShowAllMembers(false);
+                      }}
+                      className="h-8 px-2.5 text-xs font-semibold"
+                    >
+                      {stats.enforced ? "Belum Aman" : "Observasi"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={rightTab === "residivis" ? "secondary" : "ghost"}
+                      onClick={() => {
+                        setRightTab("residivis");
+                        setShowAllMembers(false);
+                      }}
+                      className="h-8 px-2.5 text-xs font-semibold"
+                    >
+                      Residivis
+                    </Button>
+                  </div>
                   <Badge variant="secondary" className="tabular-nums">
-                    {listMembers.length} warga
+                    {activeCount} warga
                   </Badge>
                 </div>
                 <CardDescription>
-                  {stats.enforced
-                    ? stats.isCurrentWeek
-                      ? `Menuju batas minimal ${stats.minimum} pesan sebelum Minggu 23:59 WIB.`
-                      : `Warga di bawah batas minimal ${stats.minimum} pesan pada minggu ini.`
-                    : "Data dihitung, penindakan berlaku mulai periode penuh berikutnya."}
+                  {rightTab === "residivis"
+                    ? "Diurutkan dari warga yang paling sering melanggar batas mingguan."
+                    : !stats.complianceEnabled
+                      ? "Batas minimal pesan sedang dinonaktifkan untuk grup ini."
+                      : stats.enforced
+                        ? stats.isCurrentWeek
+                          ? `Menuju batas minimal ${stats.minimum} pesan sebelum Minggu 23:59 WIB.`
+                          : `Warga di bawah batas minimal ${stats.minimum} pesan pada minggu ini.`
+                        : "Data dihitung, penindakan berlaku mulai periode penuh berikutnya."}
                 </CardDescription>
               </CardHeader>
 
@@ -221,7 +267,54 @@ export function AnalyticsSection({
                 data-lenis-prevent
                 className="theater-scroll flex-1 pt-2 pb-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"
               >
-                {listMembers.length > 0 ? (
+                {rightTab === "residivis" ? (
+                  stats.repeatViolators.length > 0 ? (
+                    <ol
+                      className="space-y-2.5"
+                      aria-label="Daftar warga paling sering melanggar"
+                    >
+                      {stats.repeatViolators.map((item, index) => (
+                        <li
+                          key={item.userHash}
+                          className={cn(
+                            "items-center justify-between gap-3 py-0.5 text-sm",
+                            !showAllMembers && index >= MOBILE_INITIAL_ITEMS
+                              ? "hidden lg:flex"
+                              : "flex",
+                          )}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-bold tabular-nums text-muted-foreground">
+                              {index + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-foreground">
+                                {item.name}
+                              </p>
+                              {item.pendingPunishments > 0 ? (
+                                <p className="text-xs text-primary">
+                                  {item.pendingPunishments} hukuman belum lunas
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-bold tabular-nums text-foreground">
+                            {item.violationCount}x
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <div className="flex min-h-24 flex-col items-center justify-center text-center lg:h-full">
+                      <p className="font-medium text-foreground">
+                        Belum ada catatan pelanggar
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Daftar residivis akan terisi otomatis setiap minggu selesai.
+                      </p>
+                    </div>
+                  )
+                ) : listMembers.length > 0 ? (
                   <ul
                     className="space-y-3.5"
                     aria-label={
@@ -295,7 +388,7 @@ export function AnalyticsSection({
                       </>
                     ) : (
                       <>
-                        Tampilkan semua ({listMembers.length})
+                        Tampilkan semua ({activeCount})
                         <ChevronDown className="size-4" aria-hidden="true" />
                       </>
                     )}
