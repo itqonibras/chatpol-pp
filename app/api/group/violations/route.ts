@@ -103,7 +103,10 @@ export async function DELETE(request: Request) {
   if (!body.periodStart) {
     return Response.json({ ok: false, error: "missing_period" }, { status: 400 });
   }
-  await resetPeriodPunishments(access.scopeHash, body.periodStart);
+  const resetCount = await resetPeriodPunishments(access.scopeHash, body.periodStart);
   const records = await getViolationRecords(access.scopeHash);
-  return Response.json({ ok: true, records });
+  return Response.json(
+    { ok: true, resetCount, records },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

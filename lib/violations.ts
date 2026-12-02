@@ -296,17 +296,22 @@ export async function executeWeeklyPunishmentSpin(
 export async function resetPeriodPunishments(
   scopeHash: string,
   periodStartIso: string,
-) {
-  if (!hasDatabase()) return;
+): Promise<number> {
+  if (!hasDatabase()) return 0;
   const sql = db();
-  await sql`
+  const period = weeklyPeriodAt(new Date(periodStartIso));
+  const rows = await sql`
     UPDATE weekly_violations
     SET punishment_text=NULL,
         status='pending',
         assigned_at=NULL,
         completed_at=NULL
     WHERE scope_hash=${scopeHash}
-      AND period_start=${periodStartIso}`;
+      AND period_start >= ${period.start.toISOString()}
+      AND period_start < ${period.endExclusive.toISOString()}
+      AND punishment_text IS NOT NULL
+    RETURNING user_hash`;
+  return rows.length;
 }
 
 export async function setPunishmentStatus(

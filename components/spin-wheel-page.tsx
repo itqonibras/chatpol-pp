@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Lock, RotateCw } from "lucide-react";
 import { TopNav } from "@/components/top-nav";
 import { Badge } from "@/components/ui/badge";
@@ -41,6 +41,23 @@ function shortLabel(text: string) {
   return text.length > 24 ? `${text.slice(0, 22)}...` : text;
 }
 
+function computeTargetRotation(
+  currentRotation: number,
+  targetIndex: number,
+  sliceCount: number,
+) {
+  const sliceAngle = 360 / Math.max(1, sliceCount);
+  const jitter = (Math.random() - 0.5) * sliceAngle * 0.4;
+  const targetMid = (targetIndex + 0.5) * sliceAngle + jitter;
+  const desiredMod = ((360 - targetMid) % 360 + 360) % 360;
+  const currentMod = ((currentRotation % 360) + 360) % 360;
+  const delta = (desiredMod - currentMod + 360) % 360;
+  return currentRotation + 4 * 360 + delta;
+}
+
+const SPIN_DURATION_MS = 2400;
+const REVEAL_PAUSE_MS = 700;
+
 export function SpinWheelPage({
   scopeName,
   complianceEnabled,
@@ -63,9 +80,23 @@ export function SpinWheelPage({
   const [records, setRecords] = useState<ViolationRecord[]>(initialRecords);
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
+  const [activeSpin, setActiveSpin] = useState<{
+    name: string;
+    index: number;
+    total: number;
+    landedPunishment: string | null;
+  } | null>(null);
   const [resetting, setResetting] = useState(false);
   const [latestResults, setLatestResults] = useState<SpinResultItem[] | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const rotationRef = useRef(0);
+  const unmountedRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   const featureActive = complianceEnabled && punishmentEnabled;
 
@@ -91,11 +122,62 @@ export function SpinWheelPage({
     !latestPeriodAlreadySpun &&
     punishments.length > 0;
 
+  async function animateSpinSequence(
+    results: SpinResultItem[],
+    finalRecords?: ViolationRecord[],
+    doneMessage?: string,
+  ) {
+    const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+    const revealed: SpinResultItem[] = [];
+    setLatestResults([]);
+
+    for (let i = 0; i < results.length; i++) {
+      if (unmountedRef.current) return;
+      const item = results[i];
+      const matchedIdx = punishments.findIndex((p) => p === item.punishmentText);
+      const targetIndex = matchedIdx >= 0 ? matchedIdx : 0;
+
+      setActiveSpin({
+        name: item.name,
+        index: i + 1,
+        total: results.length,
+        landedPunishment: null,
+      });
+
+      const nextRot = computeTargetRotation(rotationRef.current, targetIndex, sliceCount);
+      rotationRef.current = nextRot;
+      setRotation(nextRot);
+
+      await wait(SPIN_DURATION_MS);
+      if (unmountedRef.current) return;
+
+      revealed.push(item);
+      setLatestResults([...revealed]);
+      setActiveSpin({
+        name: item.name,
+        index: i + 1,
+        total: results.length,
+        landedPunishment: item.punishmentText,
+      });
+
+      await wait(REVEAL_PAUSE_MS);
+    }
+
+    if (unmountedRef.current) return;
+    setActiveSpin(null);
+    setSpinning(false);
+    if (finalRecords) {
+      setRecords(finalRecords);
+    }
+    if (doneMessage) {
+      setStatusMessage(doneMessage);
+    }
+  }
+
   async function handleSpinAll() {
     if (!canSpin || !latestPeriodStart) return;
-    setStatusMessage("Mengacak dan mengunci vonis...");
+    setStatusMessage("Mengunci vonis...");
     setSpinning(true);
-    setRotation((prev) => prev + 5 * 360 + Math.floor(Math.random() * 360));
 
     if (isDemo) {
       const demoResults: SpinResultItem[] = latestPeriodViolators.map((v) => ({
@@ -104,23 +186,21 @@ export function SpinWheelPage({
         punishmentText:
           punishments[Math.floor(Math.random() * punishments.length)],
       }));
-      window.setTimeout(() => {
-        setSpinning(false);
-        setLatestResults(demoResults);
-        setRecords((prev) =>
-          prev.map((item) => {
-            const matched = demoResults.find(
-              (r) =>
-                item.periodStart === latestPeriodStart &&
-                r.userHash === item.userHash,
-            );
-            return matched
-              ? { ...item, punishmentText: matched.punishmentText, status: "pending" }
-              : item;
-          }),
+      const nextDemoRecords = records.map((item) => {
+        const matched = demoResults.find(
+          (r) =>
+            item.periodStart === latestPeriodStart &&
+            r.userHash === item.userHash,
         );
-        setStatusMessage("Vonis terkunci (mode demo).");
-      }, 3200);
+        return matched
+          ? { ...item, punishmentText: matched.punishmentText, status: "pending" as const }
+          : item;
+      });
+      await animateSpinSequence(
+        demoResults,
+        nextDemoRecords,
+        "Vonis terkunci (mode demo).",
+      );
       return;
     }
 
@@ -137,7 +217,7 @@ export function SpinWheelPage({
         records?: ViolationRecord[];
       };
 
-      if (!res.ok || !data.ok) {
+      if (!res.ok || !data.ok || !data.results?.length) {
         setSpinning(false);
         setStatusMessage(
           data.reason === "already_spun"
@@ -147,28 +227,30 @@ export function SpinWheelPage({
         return;
       }
 
-      window.setTimeout(() => {
-        setSpinning(false);
-        setLatestResults(data.results ?? null);
-        if (data.records) setRecords(data.records);
-        setStatusMessage(
-          "Vonis sudah terkunci dan pengumuman dikirim ke grup LINE.",
-        );
-      }, 3200);
+      setStatusMessage(null);
+      await animateSpinSequence(
+        data.results,
+        data.records,
+        "Vonis sudah terkunci dan pengumuman dikirim ke grup LINE.",
+      );
     } catch {
       setSpinning(false);
+      setActiveSpin(null);
       setStatusMessage("Gagal memproses spin. Coba lagi.");
     }
   }
 
+  const resetTargetPeriodStart =
+    (latestPeriodAlreadySpun ? latestPeriodStart : assignedRecords[0]?.periodStart) ?? null;
+
   async function handleResetPeriod() {
-    if (!isAdmin || !latestPeriodStart || resetting) return;
+    if (!isAdmin || !resetTargetPeriodStart || resetting) return;
     setResetting(true);
     setStatusMessage(null);
     if (isDemo) {
       setRecords((prev) =>
         prev.map((item) =>
-          item.periodStart === latestPeriodStart
+          item.periodStart === resetTargetPeriodStart
             ? { ...item, punishmentText: null, status: "pending", assignedAt: null, completedAt: null }
             : item,
         ),
@@ -182,15 +264,23 @@ export function SpinWheelPage({
       const res = await fetch(`/api/group/violations${authQuery}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ periodStart: latestPeriodStart }),
+        body: JSON.stringify({ periodStart: resetTargetPeriodStart }),
       });
-      const data = (await res.json()) as { ok?: boolean; records?: ViolationRecord[] };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        resetCount?: number;
+        records?: ViolationRecord[];
+      };
       if (!res.ok || !data.ok) {
         setStatusMessage("Gagal mereset vonis periode ini.");
       } else {
         if (data.records) setRecords(data.records);
         setLatestResults(null);
-        setStatusMessage("Vonis periode ini direset. Roda siap diputar ulang.");
+        setStatusMessage(
+          data.resetCount && data.resetCount > 0
+            ? `${data.resetCount} vonis direset. Roda siap diputar ulang.`
+            : "Tidak ada vonis yang berubah untuk periode ini.",
+        );
       }
     } catch {
       setStatusMessage("Gagal mereset vonis. Coba lagi.");
@@ -279,6 +369,29 @@ export function SpinWheelPage({
             </CardHeader>
 
             <CardContent className="flex flex-col items-center gap-5">
+              {/* Active Spinning Target Card */}
+              {activeSpin ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="w-full rounded-xl border border-primary/50 bg-background/90 px-4 py-3 text-center"
+                >
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {activeSpin.landedPunishment
+                      ? `Vonis terpilih (${activeSpin.index}/${activeSpin.total})`
+                      : `Sedang memutar untuk (${activeSpin.index}/${activeSpin.total})`}
+                  </p>
+                  <p className="mt-0.5 font-heading text-xl font-semibold text-foreground">
+                    {activeSpin.name}
+                  </p>
+                  {activeSpin.landedPunishment ? (
+                    <p className="mt-1 text-sm font-medium text-primary">
+                      {activeSpin.landedPunishment}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
               {/* SVG Wheel */}
               <div className="relative flex items-center justify-center py-2">
                 <div
@@ -304,7 +417,7 @@ export function SpinWheelPage({
                       transform: `rotate(${rotation}deg)`,
                       transformOrigin: "160px 160px",
                       transition: spinning
-                        ? "transform 3.2s cubic-bezier(0.16, 1, 0.3, 1)"
+                        ? `transform ${SPIN_DURATION_MS}ms cubic-bezier(0.16, 1, 0.3, 1)`
                         : "none",
                     }}
                   >
@@ -367,7 +480,7 @@ export function SpinWheelPage({
                 )}
               </Button>
 
-              {isAdmin && latestPeriodAlreadySpun && latestPeriodStart ? (
+              {isAdmin && resetTargetPeriodStart ? (
                 <Button
                   type="button"
                   variant="outline"
