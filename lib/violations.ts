@@ -249,6 +249,18 @@ export async function executeWeeklyPunishmentSpin(
   }
 
   const sql = db();
+  const period = weeklyPeriodAt(periodDate);
+  const weekPunished = await sql`
+    SELECT 1 FROM weekly_violations
+    WHERE scope_hash=${scopeHash}
+      AND period_start >= ${period.start.toISOString()}
+      AND period_start < ${period.endExclusive.toISOString()}
+      AND punishment_text IS NOT NULL
+    LIMIT 1`;
+  if (weekPunished.length > 0) {
+    return { ok: false, reason: "already_spun" };
+  }
+
   const rows = await sql`
     SELECT v.user_hash, p.display_name, v.punishment_text
     FROM weekly_violations v
@@ -272,7 +284,7 @@ export async function executeWeeklyPunishmentSpin(
       settings.punishments[Math.floor(Math.random() * settings.punishments.length)],
   }));
 
-  const lockKey = `spin:${scopeHash}:${periodStartIso}`;
+  const lockKey = `spin:${scopeHash}:${period.key}`;
   const txResults = await sql.transaction((tx) => [
     tx`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`,
     ...results.map(
@@ -287,6 +299,17 @@ export async function executeWeeklyPunishmentSpin(
           AND period_start <= (${periodStartIso}::timestamptz + interval '1 second')
           AND user_hash=${item.userHash}
           AND punishment_text IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM weekly_violations w2
+            WHERE w2.scope_hash=${scopeHash}
+              AND w2.period_start >= ${period.start.toISOString()}
+              AND w2.period_start < ${period.endExclusive.toISOString()}
+              AND NOT (
+                w2.period_start >= (${periodStartIso}::timestamptz - interval '1 second')
+                AND w2.period_start <= (${periodStartIso}::timestamptz + interval '1 second')
+              )
+              AND w2.punishment_text IS NOT NULL
+          )
         RETURNING user_hash`,
     ),
   ]);
@@ -298,6 +321,23 @@ export async function executeWeeklyPunishmentSpin(
   }
 
   return { ok: true, periodStart: periodStartIso, periodLabel, spinToken: String(Date.now()), results };
+}
+
+export async function isWeekAlreadySpun(
+  scopeHash: string,
+  periodStartIso: string,
+): Promise<boolean> {
+  if (!hasDatabase()) return false;
+  const sql = db();
+  const period = weeklyPeriodAt(new Date(periodStartIso));
+  const rows = await sql`
+    SELECT 1 FROM weekly_violations
+    WHERE scope_hash=${scopeHash}
+      AND period_start >= ${period.start.toISOString()}
+      AND period_start < ${period.endExclusive.toISOString()}
+      AND punishment_text IS NOT NULL
+    LIMIT 1`;
+  return rows.length > 0;
 }
 
 export async function resetPeriodPunishments(

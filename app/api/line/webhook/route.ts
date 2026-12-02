@@ -23,6 +23,7 @@ import {
   backfillHistoricalViolations,
   executeWeeklyPunishmentSpin,
   getRepeatViolators,
+  isWeekAlreadySpun,
   syncViolationsForPeriod,
 } from "@/lib/violations";
 import { nextFullPeriodStart, previousWeeklyPeriod, weeklyPeriodAt } from "@/lib/weekly";
@@ -262,9 +263,10 @@ async function processCommand(
       const snapshot = await timed("db compliance", () => getCompliance(scopeHash, previousWeeklyPeriod(new Date())));
       if (!snapshot) return;
       await syncViolationsForPeriod(snapshot).catch(() => {});
+      const alreadySpun = await isWeekAlreadySpun(scopeHash, snapshot.period.start.toISOString()).catch(() => false);
       await timed("line reply", () =>
         replyMessages(event.replyToken!, [
-          weeklyReportFlexMessage(snapshot, { cacheBust: String(Date.now()) }),
+          weeklyReportFlexMessage(snapshot, { cacheBust: String(Date.now()), alreadySpun }),
         ]),
       );
     }

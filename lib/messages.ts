@@ -785,7 +785,7 @@ export function reminderFlexMessage(
 
 export function weeklyReportFlexMessage(
   snapshot: ComplianceSnapshot,
-  options?: { cacheBust?: string },
+  options?: { cacheBust?: string; alreadySpun?: boolean },
 ): LineOutboundMessage {
   const min = snapshot.weeklyMinimum ?? WEEKLY_MINIMUM;
   const totals = complianceTotals(snapshot);
@@ -827,6 +827,7 @@ export function weeklyReportFlexMessage(
   }
 
   const canPunish =
+    !options?.alreadySpun &&
     snapshot.complianceEnabled !== false &&
     snapshot.punishmentEnabled !== false &&
     violators.length > 0;

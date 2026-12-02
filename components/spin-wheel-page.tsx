@@ -107,8 +107,10 @@ export function SpinWheelPage({
     ? records.filter((r) => r.periodStart === latestPeriodStart)
     : [];
   const latestPeriodAlreadySpun =
-    latestPeriodViolators.length > 0 &&
-    latestPeriodViolators.some((r) => Boolean(r.punishmentText));
+    Boolean(latestPeriodLabel) &&
+    records.some(
+      (r) => r.periodLabel === latestPeriodLabel && Boolean(r.punishmentText),
+    );
 
   const assignedRecords = records.filter((r) => Boolean(r.punishmentText));
   const pendingAssigned = assignedRecords.filter((r) => r.status === "pending");
