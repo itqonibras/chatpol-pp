@@ -2,10 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronUp, Loader2, RotateCw, Settings } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -145,8 +145,6 @@ export function PodiumStage({
   lastWeekRange,
   members,
   isDemo,
-  authQuery = "",
-  punishmentEnabled = true,
   adminKey,
   selectedScopeHash,
   availableGroups,
@@ -155,8 +153,6 @@ export function PodiumStage({
   lastWeekRange: string;
   members: PodiumMember[];
   isDemo: boolean;
-  authQuery?: string;
-  punishmentEnabled?: boolean;
   adminKey?: string;
   selectedScopeHash?: string;
   availableGroups?: GroupOption[];
@@ -218,7 +214,7 @@ export function PodiumStage({
         className="theater-curtain-bg pointer-events-none absolute -inset-x-6 -top-6 bottom-0"
       />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 pt-6 pb-4 sm:px-6 lg:grid lg:min-h-0 lg:grid-cols-12 lg:gap-6 lg:pt-8 lg:pb-0">
+      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 pt-16 pb-4 sm:px-6 lg:grid lg:min-h-0 lg:grid-cols-12 lg:gap-6 lg:pt-18 lg:pb-0">
         {/* Left 3/4: Title + Podium 1, 2, 3 flush to bottom on desktop */}
         <div className="flex flex-col justify-between lg:col-span-9 lg:min-h-0">
           <header className="flex flex-wrap items-start justify-between gap-3">
@@ -241,62 +237,37 @@ export function PodiumStage({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {punishmentEnabled ? (
-                <a
-                  href={`/spin${authQuery}`}
-                  className={cn(
-                    buttonVariants({ variant: "secondary", size: "sm" }),
-                    "min-h-10 gap-1.5 bg-card/85 text-xs",
-                  )}
+            {adminKey && availableGroups && availableGroups.length > 1 ? (
+              <div className="flex items-center gap-2">
+                {isSwitchingGroup ? (
+                  <Loader2
+                    className="size-4 animate-spin text-primary"
+                    aria-label="Memuat grup"
+                  />
+                ) : null}
+                <Select
+                  value={selectedScopeHash}
+                  onValueChange={handleGroupChange}
+                  disabled={isSwitchingGroup}
                 >
-                  <RotateCw className="size-3.5" aria-hidden="true" />
-                  Spin Wheel
-                </a>
-              ) : null}
-              <a
-                href={`/settings${authQuery}`}
-                className={cn(
-                  buttonVariants({ variant: "ghost", size: "sm" }),
-                  "min-h-10 gap-1.5 bg-card/60 text-xs text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Settings className="size-3.5" aria-hidden="true" />
-                Pengaturan
-              </a>
-
-              {adminKey && availableGroups && availableGroups.length > 1 ? (
-                <div className="flex items-center gap-2">
-                  {isSwitchingGroup ? (
-                    <Loader2
-                      className="size-4 animate-spin text-primary"
-                      aria-label="Memuat grup"
-                    />
-                  ) : null}
-                  <Select
-                    value={selectedScopeHash}
-                    onValueChange={handleGroupChange}
-                    disabled={isSwitchingGroup}
+                  <SelectTrigger
+                    aria-label="Pilih grup (Admin)"
+                    className="min-h-10 min-w-44 bg-card/90 text-xs"
                   >
-                    <SelectTrigger
-                      aria-label="Pilih grup (Admin)"
-                      className="min-h-10 min-w-44 bg-card/90 text-xs"
-                    >
-                      <SelectValue placeholder="Pilih grup">
-                        {scopeName}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent align="end">
-                      {availableGroups.map((group) => (
-                        <SelectItem key={group.scopeHash} value={group.scopeHash}>
-                          {group.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              ) : null}
-            </div>
+                    <SelectValue placeholder="Pilih grup">
+                      {scopeName}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    {availableGroups.map((group) => (
+                      <SelectItem key={group.scopeHash} value={group.scopeHash}>
+                        {group.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
           </header>
 
           {/* Podium Stage Floor */}

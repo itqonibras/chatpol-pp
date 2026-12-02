@@ -71,6 +71,7 @@ export default async function SpinPage({
   return (
     <SpinWheelPage
       scopeName={stats.scopeName}
+      complianceEnabled={settings.complianceEnabled}
       punishmentEnabled={settings.punishmentEnabled}
       punishments={settings.punishments}
       initialRecords={records}

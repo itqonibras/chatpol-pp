@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Check, RotateCw, Settings } from "lucide-react";
+import { Check, Lock, RotateCw } from "lucide-react";
+import { TopNav } from "@/components/top-nav";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -11,15 +12,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import type { ViolationRecord } from "@/lib/violations";
+import type { SpinResultItem, ViolationRecord } from "@/lib/violations";
 import { cn } from "@/lib/utils";
 
 const SLICE_COLORS = [
@@ -49,6 +43,7 @@ function shortLabel(text: string) {
 
 export function SpinWheelPage({
   scopeName,
+  complianceEnabled,
   punishmentEnabled,
   punishments,
   initialRecords,
@@ -56,6 +51,7 @@ export function SpinWheelPage({
   isDemo,
 }: {
   scopeName: string;
+  complianceEnabled: boolean;
   punishmentEnabled: boolean;
   punishments: string[];
   initialRecords: ViolationRecord[];
@@ -63,77 +59,102 @@ export function SpinWheelPage({
   isDemo: boolean;
 }) {
   const [records, setRecords] = useState<ViolationRecord[]>(initialRecords);
-  const pendingRecords = records.filter((r) => r.status === "pending");
-  const [selectedKey, setSelectedKey] = useState<string>(
-    pendingRecords[0] ? `${pendingRecords[0].periodStart}|${pendingRecords[0].userHash}` : "",
-  );
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [latestResults, setLatestResults] = useState<SpinResultItem[] | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const selectedRecord = records.find(
-    (r) => `${r.periodStart}|${r.userHash}` === selectedKey,
-  );
+  const featureActive = complianceEnabled && punishmentEnabled;
+
+  // Latest violation period in the group
+  const latestPeriodStart = records[0]?.periodStart ?? null;
+  const latestPeriodLabel = records[0]?.periodLabel ?? null;
+  const latestPeriodViolators = latestPeriodStart
+    ? records.filter((r) => r.periodStart === latestPeriodStart)
+    : [];
+  const latestPeriodAlreadySpun =
+    latestPeriodViolators.length > 0 &&
+    latestPeriodViolators.some((r) => Boolean(r.punishmentText));
+
+  const assignedRecords = records.filter((r) => Boolean(r.punishmentText));
+  const pendingAssigned = assignedRecords.filter((r) => r.status === "pending");
+
   const sliceCount = Math.max(1, punishments.length);
   const sliceAngle = 360 / sliceCount;
+  const canSpin =
+    featureActive &&
+    !spinning &&
+    latestPeriodViolators.length > 0 &&
+    !latestPeriodAlreadySpun &&
+    punishments.length > 0;
 
-  function handleSpin() {
-    if (spinning || !punishments.length) return;
-    setStatusMessage(null);
-    setResult(null);
-    const chosenIndex = Math.floor(Math.random() * punishments.length);
-    const targetSliceCenter = chosenIndex * sliceAngle + sliceAngle / 2;
-    const jitter = (Math.random() - 0.5) * (sliceAngle * 0.5);
-    const extraSpins = 5 * 360;
-    const desiredFinalMod = (360 - targetSliceCenter + jitter + 360) % 360;
-    const currentMod = rotation % 360;
-    const delta = extraSpins + ((desiredFinalMod - currentMod + 360) % 360);
-
+  async function handleSpinAll() {
+    if (!canSpin || !latestPeriodStart) return;
+    setStatusMessage("Mengacak dan mengunci vonis...");
     setSpinning(true);
-    setRotation((prev) => prev + delta);
-    window.setTimeout(() => {
-      setSpinning(false);
-      setResult(punishments[chosenIndex]);
-    }, 4200);
-  }
+    setRotation((prev) => prev + 5 * 360 + Math.floor(Math.random() * 360));
 
-  async function handleSavePunishment() {
-    if (!result || !selectedRecord) return;
     if (isDemo) {
-      setRecords((prev) =>
-        prev.map((item) =>
-          item.periodStart === selectedRecord.periodStart &&
-          item.userHash === selectedRecord.userHash
-            ? { ...item, punishmentText: result, status: "pending" }
-            : item,
-        ),
-      );
-      setStatusMessage("Vonis tersimpan (mode demo).");
+      const demoResults: SpinResultItem[] = latestPeriodViolators.map((v) => ({
+        userHash: v.userHash,
+        name: v.name,
+        punishmentText:
+          punishments[Math.floor(Math.random() * punishments.length)],
+      }));
+      window.setTimeout(() => {
+        setSpinning(false);
+        setLatestResults(demoResults);
+        setRecords((prev) =>
+          prev.map((item) => {
+            const matched = demoResults.find(
+              (r) =>
+                item.periodStart === latestPeriodStart &&
+                r.userHash === item.userHash,
+            );
+            return matched
+              ? { ...item, punishmentText: matched.punishmentText, status: "pending" }
+              : item;
+          }),
+        );
+        setStatusMessage("Vonis terkunci (mode demo).");
+      }, 3200);
       return;
     }
 
-    setSaving(true);
-    setStatusMessage(null);
     try {
       const res = await fetch(`/api/group/violations${authQuery}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          periodStart: selectedRecord.periodStart,
-          userHash: selectedRecord.userHash,
-          punishmentText: result,
-        }),
+        body: JSON.stringify({ periodStart: latestPeriodStart }),
       });
-      if (!res.ok) throw new Error("save_failed");
-      const data = (await res.json()) as { records?: ViolationRecord[] };
-      if (data.records) setRecords(data.records);
-      setStatusMessage(`Vonis untuk ${selectedRecord.name} berhasil disimpan.`);
+      const data = (await res.json()) as {
+        ok?: boolean;
+        reason?: string;
+        results?: SpinResultItem[];
+        records?: ViolationRecord[];
+      };
+
+      if (!res.ok || !data.ok) {
+        setSpinning(false);
+        setStatusMessage(
+          data.reason === "already_spun"
+            ? "Hukuman untuk periode ini sudah pernah dijatuhkan."
+            : "Tidak dapat memutar hukuman saat ini.",
+        );
+        return;
+      }
+
+      window.setTimeout(() => {
+        setSpinning(false);
+        setLatestResults(data.results ?? null);
+        if (data.records) setRecords(data.records);
+        setStatusMessage(
+          "Vonis sudah terkunci dan pengumuman dikirim ke grup LINE.",
+        );
+      }, 3200);
     } catch {
-      setStatusMessage("Gagal menyimpan vonis. Coba lagi.");
-    } finally {
-      setSaving(false);
+      setSpinning(false);
+      setStatusMessage("Gagal memproses spin. Coba lagi.");
     }
   }
 
@@ -142,7 +163,8 @@ export function SpinWheelPage({
     if (isDemo) {
       setRecords((prev) =>
         prev.map((item) =>
-          item.periodStart === record.periodStart && item.userHash === record.userHash
+          item.periodStart === record.periodStart &&
+          item.userHash === record.userHash
             ? { ...item, status: nextStatus }
             : item,
         ),
@@ -164,94 +186,60 @@ export function SpinWheelPage({
       const data = (await res.json()) as { records?: ViolationRecord[] };
       if (data.records) setRecords(data.records);
     } catch {
-      // Ignore transient network failure
+      // Ignore transient failure
     }
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+    <>
+      <TopNav active="spin" authQuery={authQuery} showSpin={featureActive} />
+      <main className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-6 px-4 pt-18 pb-6 sm:px-6">
+        <header>
           <h1 className="font-heading text-2xl font-semibold text-foreground sm:text-3xl">
             Spin Wheel Hukuman
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">{scopeName}</p>
-        </div>
+        </header>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={`/${authQuery}`}
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-10 gap-1.5")}
-          >
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            Dashboard
-          </a>
-          <a
-            href={`/settings${authQuery}`}
-            className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "min-h-10 gap-1.5")}
-          >
-            <Settings className="size-3.5" aria-hidden="true" />
-            Atur Hukuman
-          </a>
-        </div>
-      </header>
-
-      {!punishmentEnabled ? (
+      {!featureActive ? (
         <Card className="border-border/70 bg-card">
           <CardHeader>
-            <CardTitle className="font-heading text-lg">Sistem Hukuman Nonaktif</CardTitle>
+            <CardTitle className="font-heading text-lg">
+              Sistem Hukuman Nonaktif
+            </CardTitle>
             <CardDescription>
-              Hukuman sedang dimatikan untuk grup ini. Aktifkan kembali di halaman Pengaturan.
+              {!complianceEnabled
+                ? "Batas minimal pesan sedang dimatikan, sehingga sistem hukuman otomatis nonaktif."
+                : "Sistem hukuman sedang dimatikan untuk grup ini. Aktifkan kembali di halaman Pengaturan."}
             </CardDescription>
           </CardHeader>
         </Card>
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left: Spin Wheel */}
+          {/* Left: 1-Click Spin Wheel for All Violators */}
           <Card className="border-border/70 bg-card lg:col-span-7">
             <CardHeader className="pb-3">
-              <CardTitle className="font-heading text-lg">Roda Sidang</CardTitle>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="font-heading text-lg">
+                  Roda Sidang {latestPeriodLabel ? `(${latestPeriodLabel})` : ""}
+                </CardTitle>
+                {latestPeriodAlreadySpun ? (
+                  <Badge variant="secondary" className="gap-1">
+                    <Lock className="size-3" aria-hidden="true" />
+                    Sudah divonis
+                  </Badge>
+                ) : null}
+              </div>
               <CardDescription>
-                Pilih pelanggar lalu putar roda untuk menentukan hukumannya.
+                Sekali tekan langsung mengacak dan mengunci hukuman masing-masing
+                untuk semua pelanggar periode ini. Jika tidak ditekan, tidak ada
+                hukuman yang jatuh.
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col items-center gap-5">
-              {pendingRecords.length > 0 ? (
-                <div className="w-full max-w-sm">
-                  <Select
-                    value={selectedKey}
-                    onValueChange={(value) => {
-                      if (value) setSelectedKey(value);
-                    }}
-                  >
-                    <SelectTrigger className="min-h-10 w-full bg-background">
-                      <SelectValue placeholder="Pilih pelanggar">
-                        {selectedRecord
-                          ? `${selectedRecord.name} (${selectedRecord.periodLabel})`
-                          : "Pilih pelanggar"}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {pendingRecords.map((item) => {
-                        const key = `${item.periodStart}|${item.userHash}`;
-                        return (
-                          <SelectItem key={key} value={key}>
-                            {item.name} · {item.periodLabel} ({item.messageCount}/{item.minimumRequired})
-                          </SelectItem>
-                        );
-                      })}
-                    </SelectContent>
-                  </Select>
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  Tidak ada pelanggar yang menunggu vonis, tapi roda tetap bisa diputar untuk seru-seruan.
-                </p>
-              )}
 
+            <CardContent className="flex flex-col items-center gap-5">
               {/* SVG Wheel */}
               <div className="relative flex items-center justify-center py-2">
-                {/* Top Pointer */}
                 <div
                   aria-hidden="true"
                   className="absolute -top-1 left-1/2 z-20 -translate-x-1/2"
@@ -263,7 +251,10 @@ export function SpinWheelPage({
 
                 <svg
                   viewBox="0 0 320 320"
-                  className="size-72 sm:size-80"
+                  className={cn(
+                    "size-72 sm:size-80",
+                    (!canSpin && !spinning) && "opacity-60",
+                  )}
                   role="img"
                   aria-label="Roda spin hukuman"
                 >
@@ -272,7 +263,7 @@ export function SpinWheelPage({
                       transform: `rotate(${rotation}deg)`,
                       transformOrigin: "160px 160px",
                       transition: spinning
-                        ? "transform 4.2s cubic-bezier(0.16, 1, 0.3, 1)"
+                        ? "transform 3.2s cubic-bezier(0.16, 1, 0.3, 1)"
                         : "none",
                     }}
                   >
@@ -311,38 +302,45 @@ export function SpinWheelPage({
 
               <Button
                 type="button"
-                onClick={handleSpin}
-                disabled={spinning || !punishments.length}
-                className="min-h-11 min-w-44 gap-2"
+                onClick={handleSpinAll}
+                disabled={!canSpin}
+                className="min-h-11 min-w-52 gap-2"
               >
-                <RotateCw
-                  className={cn("size-4", spinning && "animate-spin")}
-                  aria-hidden="true"
-                />
-                {spinning ? "Memutar..." : "Putar Roda"}
+                {latestPeriodAlreadySpun ? (
+                  <>
+                    <Lock className="size-4" aria-hidden="true" />
+                    Hukuman Periode Ini Sudah Dijatuhkan
+                  </>
+                ) : latestPeriodViolators.length === 0 ? (
+                  "Tidak Ada Pelanggar Minggu Lalu"
+                ) : (
+                  <>
+                    <RotateCw
+                      className={cn("size-4", spinning && "animate-spin")}
+                      aria-hidden="true"
+                    />
+                    {spinning
+                      ? "Mengacak vonis..."
+                      : `Berikan Hukuman (${latestPeriodViolators.length} pelanggar)`}
+                  </>
+                )}
               </Button>
 
-              {result ? (
-                <div className="w-full rounded-xl border border-primary/50 bg-background p-4 text-center">
-                  <p className="text-xs text-muted-foreground">Hasil Vonis</p>
-                  <p className="mt-1 font-heading text-lg font-semibold text-primary">
-                    {result}
+              {latestResults && latestResults.length > 0 ? (
+                <div className="w-full space-y-2 rounded-xl border border-primary/40 bg-background p-4">
+                  <p className="text-xs font-semibold text-primary">
+                    Hasil Vonis Terkunci
                   </p>
-                  {selectedRecord ? (
-                    <div className="mt-3 flex flex-col items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={handleSavePunishment}
-                        disabled={saving}
-                        className="min-h-10"
-                      >
-                        {saving
-                          ? "Menyimpan..."
-                          : `Simpan Vonis untuk ${selectedRecord.name}`}
-                      </Button>
-                    </div>
-                  ) : null}
+                  <ul className="space-y-1.5 text-sm">
+                    {latestResults.map((item) => (
+                      <li key={item.userHash} className="text-foreground">
+                        <span className="font-semibold">{item.name}:</span>{" "}
+                        <span className="text-muted-foreground">
+                          {item.punishmentText}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               ) : null}
 
@@ -354,7 +352,7 @@ export function SpinWheelPage({
             </CardContent>
           </Card>
 
-          {/* Right: Punishment Ledger */}
+          {/* Right: Active Punishment Ledger (only spun punishments) */}
           <Card className="border-border/70 bg-card lg:col-span-5">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
@@ -362,20 +360,21 @@ export function SpinWheelPage({
                   Daftar Tunggu Hukuman
                 </CardTitle>
                 <Badge variant="secondary" className="tabular-nums">
-                  {pendingRecords.length} belum lunas
+                  {pendingAssigned.length} belum lunas
                 </Badge>
               </div>
               <CardDescription>
-                Tandai lunas setelah pelanggar menyelesaikan hukumannya.
+                Hanya menampilkan vonis yang sudah dijatuhkan lewat tombol
+                Berikan Hukuman.
               </CardDescription>
             </CardHeader>
 
             <Separator />
 
             <CardContent className="pt-4">
-              {records.length > 0 ? (
+              {assignedRecords.length > 0 ? (
                 <ul className="space-y-3">
-                  {records.map((record) => {
+                  {assignedRecords.map((record) => {
                     const isDone = record.status === "done";
                     return (
                       <li
@@ -388,7 +387,8 @@ export function SpinWheelPage({
                               {record.name}
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              {record.periodLabel} · {record.messageCount}/{record.minimumRequired} pesan
+                              {record.periodLabel} · {record.messageCount}/
+                              {record.minimumRequired} pesan
                             </p>
                           </div>
                           <Badge variant={isDone ? "secondary" : "outline"}>
@@ -397,7 +397,7 @@ export function SpinWheelPage({
                         </div>
 
                         <p className="text-xs text-foreground/90">
-                          {record.punishmentText ?? "Belum diputar di roda hukuman."}
+                          {record.punishmentText}
                         </p>
 
                         <Button
@@ -416,13 +416,14 @@ export function SpinWheelPage({
                 </ul>
               ) : (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  Belum ada catatan pelanggaran di grup ini.
+                  Belum ada hukuman yang dijatuhkan di grup ini.
                 </p>
               )}
             </CardContent>
           </Card>
         </div>
       )}
-    </main>
+      </main>
+    </>
   );
 }

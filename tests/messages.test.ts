@@ -5,7 +5,7 @@ import { isValidAdminKey, signDashboardToken, verifyDashboardToken } from "../li
 import type { ComplianceSnapshot, MemberCompliance } from "../lib/compliance.ts";
 import { DEFAULT_GROUP_SETTINGS } from "../lib/group-settings.ts";
 import {
-  chatpolFlexMessage, chatpolMessage, helpFlexMessage, helpMessage, personalFlexMessage, personalMessage, rankFlexMessage, rankMessage, reminderFlexMessage, repeatViolatorsFlexMessage, settingsFlexMessage, spinFlexMessage, weeklyReportFlexMessage, weeklyReportMessage,
+  chatpolFlexMessage, chatpolMessage, helpFlexMessage, helpMessage, personalFlexMessage, personalMessage, punishmentProcessingMessage, punishmentVerdictFlexMessage, rankFlexMessage, rankMessage, reminderFlexMessage, repeatViolatorsFlexMessage, settingsFlexMessage, weeklyReportFlexMessage, weeklyReportMessage,
 } from "../lib/messages.ts";
 import { DEMO_REPEAT_VIOLATORS } from "../lib/violations.ts";
 import { weeklyPeriodAt } from "../lib/weekly.ts";
@@ -124,10 +124,11 @@ test("flex message !dev-chatpol, !dev-saya, !dev-rank, dan !dev-help valid",()=>
   assert.equal(personalFlexMessage(snapshot(),"missing").type,"flex");
   assert.equal(rankFlexMessage(snapshot()).type,"flex");
   assert.equal(helpFlexMessage().type,"flex");
-  assert.equal(spinFlexMessage(snapshot()).type,"flex");
   assert.equal(repeatViolatorsFlexMessage("scope",DEMO_REPEAT_VIOLATORS).type,"flex");
   assert.equal(settingsFlexMessage("scope",DEFAULT_GROUP_SETTINGS).type,"flex");
   assert.equal(reminderFlexMessage(snapshot()).type,"flex");
+  assert.match(punishmentProcessingMessage("Nibras"),/Nibras menekan tombol hukuman/);
+  assert.equal(punishmentVerdictFlexMessage("scope","17-23 Agu 2026",[{userHash:"u",name:"fauzan",punishmentText:"Traktir kopi"}]).type,"flex");
 });
 
 test("signed dashboard token terkunci per grup, menolak manipulasi/expired, dan admin key valid",()=>{

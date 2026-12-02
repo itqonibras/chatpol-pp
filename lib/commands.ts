@@ -3,7 +3,6 @@ export const CHATPOL_COMMANDS = [
   "!saya",
   "!rank",
   "!bubble",
-  "!spin",
   "!residivis",
   "!setting",
   "!help",

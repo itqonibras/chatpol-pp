@@ -73,19 +73,21 @@ export async function updateGroupSettings(
   patch: Partial<GroupSettings>,
 ): Promise<GroupSettings> {
   const current = await getGroupSettings(scopeHash);
+  const complianceEnabled =
+    typeof patch.complianceEnabled === "boolean"
+      ? patch.complianceEnabled
+      : current.complianceEnabled;
   const next: GroupSettings = {
     weeklyMinimum:
       patch.weeklyMinimum !== undefined && Number.isFinite(patch.weeklyMinimum)
         ? Math.max(1, Math.min(200, Math.round(patch.weeklyMinimum)))
         : current.weeklyMinimum,
-    complianceEnabled:
-      typeof patch.complianceEnabled === "boolean"
-        ? patch.complianceEnabled
-        : current.complianceEnabled,
-    punishmentEnabled:
-      typeof patch.punishmentEnabled === "boolean"
+    complianceEnabled,
+    punishmentEnabled: complianceEnabled
+      ? typeof patch.punishmentEnabled === "boolean"
         ? patch.punishmentEnabled
-        : current.punishmentEnabled,
+        : current.punishmentEnabled
+      : false,
     reminderEnabled:
       typeof patch.reminderEnabled === "boolean"
         ? patch.reminderEnabled

@@ -85,7 +85,7 @@ export function AnalyticsSection({
       aria-labelledby="analytics-title"
       className="flex flex-col bg-background lg:h-dvh lg:overflow-hidden"
     >
-      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6 lg:min-h-0 lg:py-7">
+      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 pt-16 pb-6 sm:px-6 lg:min-h-0 lg:pt-16 lg:pb-6">
         {/* Section Header + Week Selector */}
         <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>

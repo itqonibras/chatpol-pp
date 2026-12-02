@@ -1,24 +1,25 @@
 import { after } from "next/server";
 import { db, isDatabaseTimeout } from "@/lib/db";
-import { lineFailureCode, profileInfo, replyMessages, scopeName, type LineSource } from "@/lib/line";
+import { lineFailureCode, profileInfo, pushMessages, replyMessages, replyText, scopeName, type LineSource } from "@/lib/line";
 import { getCompliance } from "@/lib/compliance";
 import { classifyMessage, type ChatpolCommand } from "@/lib/commands";
-import { messageEventKey } from "@/lib/idempotency";
+import { lineRetryUuid, messageEventKey } from "@/lib/idempotency";
 import { getGroupSettings } from "@/lib/group-settings";
 import {
   chatpolFlexMessage,
   helpFlexMessage,
   personalFlexMessage,
+  punishmentProcessingMessage,
+  punishmentVerdictFlexMessage,
   rankFlexMessage,
   repeatViolatorsFlexMessage,
   settingsFlexMessage,
-  spinFlexMessage,
   weeklyReportFlexMessage,
 } from "@/lib/messages";
 import { hmacHex, validLineSignature } from "@/lib/privacy";
 import { enrichMemberNames, markMembersLeft, refreshGroupRegistry, registerMembers, sourceId } from "@/lib/registry";
-import { getRepeatViolators, syncViolationsForPeriod } from "@/lib/violations";
-import { nextFullPeriodStart, previousWeeklyPeriod, rollingLast7Days, weeklyPeriodAt } from "@/lib/weekly";
+import { executeWeeklyPunishmentSpin, getRepeatViolators, syncViolationsForPeriod } from "@/lib/violations";
+import { nextFullPeriodStart, rollingLast7Days, weeklyPeriodAt } from "@/lib/weekly";
 
 type LineEvent = {
   webhookEventId: string;
@@ -28,6 +29,7 @@ type LineEvent = {
   deliveryContext?: { isRedelivery?: boolean };
   source: LineSource;
   message?: { id: string; type: string; text?: string };
+  postback?: { data?: string };
   unsend?: { messageId: string };
   joined?: { members?: Array<{type:string;userId?:string}> };
   left?: { members?: Array<{type:string;userId?:string}> };
@@ -220,12 +222,6 @@ async function processCommand(event: LineEvent, scopeHash: string, userHash: str
     if (command === "!help") {
       await timed("line reply", () => replyMessages(event.replyToken!, [helpFlexMessage()]));
     }
-    if (command === "!spin") {
-      const snapshot = await timed("db compliance", () => getCompliance(scopeHash, previousWeeklyPeriod(new Date())));
-      if (!snapshot) return;
-      await syncViolationsForPeriod(snapshot).catch(() => {});
-      await timed("line reply", () => replyMessages(event.replyToken!, [spinFlexMessage(snapshot)]));
-    }
     if (command === "!residivis") {
       const violators = await timed("db repeat violators", () => getRepeatViolators(scopeHash));
       await timed("line reply", () => replyMessages(event.replyToken!, [repeatViolatorsFlexMessage(scopeHash, violators)]));
@@ -237,6 +233,7 @@ async function processCommand(event: LineEvent, scopeHash: string, userHash: str
     if (command === "!dev-cron") {
       const snapshot = await timed("db compliance", () => getCompliance(scopeHash, rollingLast7Days(new Date())));
       if (!snapshot) return;
+      await syncViolationsForPeriod(snapshot).catch(() => {});
       await timed("line reply", () =>
         replyMessages(event.replyToken!, [
           weeklyReportFlexMessage(snapshot, { cacheBust: String(Date.now()) }),
@@ -289,6 +286,60 @@ async function processEvent(event: LineEvent) {
     const sql = db();
     await timed("db scope leave", () => sql`UPDATE scopes SET is_active=false,left_at=${eventAt.toISOString()} WHERE scope_hash=${scopeHash}`);
     await timed("db delivery", () => recordDelivery(event,scopeHash));
+    return;
+  }
+
+  if (event.type === "postback" && event.postback?.data) {
+    await timed("db delivery", () => recordDelivery(event, scopeHash));
+    const params = new URLSearchParams(event.postback.data);
+    if (params.get("action") === "spin" && event.replyToken) {
+      const periodIso = params.get("period");
+      if (!periodIso) return;
+
+      let actorName = "Seseorang";
+      if (source.userId) {
+        const userHash = await hmacHex(`user:${source.userId}`);
+        const sql = db();
+        const found = await sql`SELECT display_name FROM participants WHERE scope_hash=${scopeHash} AND user_hash=${userHash} LIMIT 1`;
+        if (found[0]?.display_name) {
+          actorName = String(found[0].display_name);
+        } else {
+          const profile = await profileInfo(source);
+          if (profile?.displayName) actorName = profile.displayName;
+        }
+      }
+
+      const outcome = await executeWeeklyPunishmentSpin(scopeHash, periodIso);
+      if (!outcome.ok) {
+        const msg =
+          outcome.reason === "already_spun"
+            ? "Hukuman untuk periode ini sudah dijatuhkan."
+            : outcome.reason === "disabled"
+              ? "Sistem hukuman sedang dinonaktifkan untuk grup ini."
+              : "Tidak ada pelanggar yang perlu divonis pada periode ini.";
+        await timed("line reply", () => replyText(event.replyToken!, msg));
+        return;
+      }
+
+      await timed("line reply", () =>
+        replyText(event.replyToken!, punishmentProcessingMessage(actorName)),
+      );
+
+      const targetId = rawScopeId(source);
+      const retryKey = await lineRetryUuid(`spin-verdict:${scopeHash}:${outcome.periodStart}`);
+      after(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2_500));
+        try {
+          await pushMessages(
+            targetId,
+            [punishmentVerdictFlexMessage(scopeHash, outcome.periodLabel, outcome.results)],
+            retryKey,
+          );
+        } catch {
+          // Best-effort follow-up push; verdict is already saved in DB.
+        }
+      });
+    }
     return;
   }
 

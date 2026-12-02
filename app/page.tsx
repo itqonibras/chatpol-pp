@@ -1,6 +1,7 @@
 import { AnalyticsSection } from "@/components/analytics-section";
 import { PodiumStage } from "@/components/podium-stage";
 import { SmoothSectionScroller } from "@/components/smooth-section-scroller";
+import { TopNav } from "@/components/top-nav";
 import {
   Card,
   CardContent,
@@ -79,14 +80,17 @@ export default async function Home({
 
   return (
     <main id="main-content">
+      <TopNav
+        active="dashboard"
+        authQuery={authQuery}
+        showSpin={stats.complianceEnabled && stats.punishmentEnabled}
+      />
       <SmoothSectionScroller />
       <PodiumStage
         scopeName={stats.scopeName}
         lastWeekRange={stats.lastWeekRange}
         members={stats.lastWeekMembers}
         isDemo={stats.isDemo}
-        authQuery={authQuery}
-        punishmentEnabled={stats.punishmentEnabled}
         adminKey={isAdmin ? admin : undefined}
         selectedScopeHash={stats.scopeHash}
         availableGroups={stats.availableGroups}

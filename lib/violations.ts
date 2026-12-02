@@ -1,5 +1,6 @@
 import { complianceTotals, type ComplianceSnapshot } from "@/lib/compliance";
 import { db, hasDatabase } from "@/lib/db";
+import { getGroupSettings } from "@/lib/group-settings";
 import { formatPeriod, weeklyPeriodAt } from "@/lib/weekly";
 
 export type RepeatViolator = {
@@ -96,7 +97,7 @@ export async function getRepeatViolators(scopeHash: string, limit = 20): Promise
     const rows = await sql`
       SELECT v.user_hash, p.display_name, p.picture_url,
         count(*)::int AS violation_count,
-        count(*) FILTER (WHERE v.status='pending')::int AS pending_punishments
+        count(*) FILTER (WHERE v.status='pending' AND v.punishment_text IS NOT NULL)::int AS pending_punishments
       FROM weekly_violations v
       JOIN participants p ON p.scope_hash=v.scope_hash AND p.user_hash=v.user_hash
       WHERE v.scope_hash=${scopeHash}
@@ -166,6 +167,91 @@ export async function assignPunishment(
       status='pending',
       assigned_at=now(),
       completed_at=NULL`;
+}
+
+export type SpinResultItem = {
+  userHash: string;
+  name: string;
+  punishmentText: string;
+};
+
+export type ExecuteSpinOutcome =
+  | { ok: true; periodStart: string; periodLabel: string; results: SpinResultItem[] }
+  | { ok: false; reason: "disabled" | "no_violators" | "already_spun" };
+
+export async function executeWeeklyPunishmentSpin(
+  scopeHash: string,
+  periodStartIso: string,
+): Promise<ExecuteSpinOutcome> {
+  const settings = await getGroupSettings(scopeHash);
+  if (!settings.complianceEnabled || !settings.punishmentEnabled || !settings.punishments.length) {
+    return { ok: false, reason: "disabled" };
+  }
+
+  const periodDate = new Date(periodStartIso);
+  const periodLabel = formatPeriod(weeklyPeriodAt(periodDate));
+
+  if (!hasDatabase()) {
+    const demoTargets = DEMO_VIOLATION_RECORDS.filter(
+      (r) => r.periodStart === periodStartIso,
+    );
+    if (!demoTargets.length) return { ok: false, reason: "no_violators" };
+    if (demoTargets.some((r) => Boolean(r.punishmentText))) {
+      return { ok: false, reason: "already_spun" };
+    }
+    const results = demoTargets.map((r) => ({
+      userHash: r.userHash,
+      name: r.name,
+      punishmentText:
+        settings.punishments[Math.floor(Math.random() * settings.punishments.length)],
+    }));
+    return { ok: true, periodStart: periodStartIso, periodLabel, results };
+  }
+
+  const sql = db();
+  const rows = await sql`
+    SELECT v.user_hash, p.display_name, v.punishment_text
+    FROM weekly_violations v
+    JOIN participants p ON p.scope_hash=v.scope_hash AND p.user_hash=v.user_hash
+    WHERE v.scope_hash=${scopeHash} AND v.period_start=${periodStartIso}
+    ORDER BY p.display_name ASC`;
+
+  if (!rows.length) {
+    return { ok: false, reason: "no_violators" };
+  }
+  if (rows.some((row) => row.punishment_text != null)) {
+    return { ok: false, reason: "already_spun" };
+  }
+
+  const results: SpinResultItem[] = rows.map((row) => ({
+    userHash: String(row.user_hash),
+    name: String(row.display_name),
+    punishmentText:
+      settings.punishments[Math.floor(Math.random() * settings.punishments.length)],
+  }));
+
+  const updated = await sql.transaction((tx) =>
+    results.map(
+      (item) => tx`
+        UPDATE weekly_violations
+        SET punishment_text=${item.punishmentText},
+            status='pending',
+            assigned_at=now(),
+            completed_at=NULL
+        WHERE scope_hash=${scopeHash}
+          AND period_start=${periodStartIso}
+          AND user_hash=${item.userHash}
+          AND punishment_text IS NULL
+        RETURNING user_hash`,
+    ),
+  );
+
+  const anyUpdated = updated.some((res) => res.length > 0);
+  if (!anyUpdated) {
+    return { ok: false, reason: "already_spun" };
+  }
+
+  return { ok: true, periodStart: periodStartIso, periodLabel, results };
 }
 
 export async function setPunishmentStatus(

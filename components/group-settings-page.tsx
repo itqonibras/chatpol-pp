@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Check, Plus, RotateCw, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
+import { TopNav } from "@/components/top-nav";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -125,32 +126,19 @@ export function GroupSettingsPage({
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+    <>
+      <TopNav
+        active="settings"
+        authQuery={authQuery}
+        showSpin={settings.complianceEnabled && settings.punishmentEnabled}
+      />
+      <main className="mx-auto flex min-h-dvh w-full max-w-4xl flex-col gap-6 px-4 pt-18 pb-6 sm:px-6">
+        <header>
           <h1 className="font-heading text-2xl font-semibold text-foreground sm:text-3xl">
             Pengaturan Grup
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">{scopeName}</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={`/${authQuery}`}
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-10 gap-1.5")}
-          >
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            Dashboard
-          </a>
-          <a
-            href={`/spin${authQuery}`}
-            className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "min-h-10 gap-1.5")}
-          >
-            <RotateCw className="size-3.5" aria-hidden="true" />
-            Spin Wheel
-          </a>
-        </div>
-      </header>
+        </header>
 
       <Card className="border-border/70 bg-card">
         <CardHeader className="pb-3">
@@ -162,9 +150,15 @@ export function GroupSettingsPage({
         <CardContent className="space-y-4">
           <SettingToggle
             label="Batas Minimal Pesan"
-            description="Jika nonaktif, bot berjalan dalam mode leaderboard tanpa daftar pelanggar."
+            description="Jika nonaktif, bot berjalan dalam mode leaderboard tanpa pelanggar maupun hukuman."
             checked={settings.complianceEnabled}
-            onChange={(v) => setSettings((prev) => ({ ...prev, complianceEnabled: v }))}
+            onChange={(v) =>
+              setSettings((prev) => ({
+                ...prev,
+                complianceEnabled: v,
+                punishmentEnabled: v ? prev.punishmentEnabled : false,
+              }))
+            }
           />
 
           {settings.complianceEnabled ? (
@@ -188,12 +182,18 @@ export function GroupSettingsPage({
 
           <Separator />
 
-          <SettingToggle
-            label="Sistem Hukuman & Spin Wheel"
-            description="Aktifkan perintah !spin dan halaman roda hukuman untuk pelanggar."
-            checked={settings.punishmentEnabled}
-            onChange={(v) => setSettings((prev) => ({ ...prev, punishmentEnabled: v }))}
-          />
+          <div className={cn(!settings.complianceEnabled && "pointer-events-none opacity-50")}>
+            <SettingToggle
+              label="Sistem Hukuman & Spin Wheel"
+              description={
+                settings.complianceEnabled
+                  ? "Tampilkan tombol Berikan Hukuman pada laporan mingguan dan buka akses Spin Wheel."
+                  : "Aktifkan Batas Minimal Pesan terlebih dahulu untuk memakai sistem hukuman."
+              }
+              checked={settings.complianceEnabled && settings.punishmentEnabled}
+              onChange={(v) => setSettings((prev) => ({ ...prev, punishmentEnabled: v }))}
+            />
+          </div>
           <SettingToggle
             label="Laporan Mingguan Otomatis"
             description="Kirim kartu rekap & podium otomatis setiap awal minggu."
@@ -305,6 +305,7 @@ export function GroupSettingsPage({
           {saving ? "Menyimpan..." : "Simpan Pengaturan"}
         </Button>
       </div>
-    </main>
+      </main>
+    </>
   );
 }

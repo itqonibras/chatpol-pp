@@ -6,7 +6,7 @@ import {
 } from "@/lib/compliance";
 import type { GroupSettings } from "@/lib/group-settings";
 import type { LineOutboundMessage } from "@/lib/line";
-import type { RepeatViolator } from "@/lib/violations";
+import type { RepeatViolator, SpinResultItem } from "@/lib/violations";
 import {
   formatDataTimestamp,
   formatPeriod,
@@ -274,6 +274,7 @@ function buildFlexCard({
   altText,
   bodyContents,
   heroUrl,
+  postbackAction,
   detailUrl,
   buttonLabel = "Lihat Detail",
   size = "mega",
@@ -283,6 +284,7 @@ function buildFlexCard({
   altText: string;
   bodyContents: Array<Record<string, unknown>>;
   heroUrl?: string | null;
+  postbackAction?: { label: string; data: string } | null;
   detailUrl?: string | null;
   buttonLabel?: string;
   size?: "kilo" | "mega";
@@ -312,11 +314,37 @@ function buildFlexCard({
     ...bodyContents,
   ];
 
-  if (detailUrl && detailUrl.startsWith("https://")) {
+  if (postbackAction) {
     innerContents.push({
       type: "box",
       layout: "vertical",
       margin: "lg",
+      backgroundColor: "#4a1824",
+      cornerRadius: "8px",
+      paddingAll: "10px",
+      action: {
+        type: "postback",
+        label: postbackAction.label,
+        data: postbackAction.data,
+      },
+      contents: [
+        {
+          type: "text",
+          text: postbackAction.label,
+          size: "sm",
+          weight: "bold",
+          color: "#faf3ea",
+          align: "center",
+        },
+      ],
+    });
+  }
+
+  if (detailUrl && detailUrl.startsWith("https://")) {
+    innerContents.push({
+      type: "box",
+      layout: "vertical",
+      margin: postbackAction ? "sm" : "lg",
       backgroundColor: "#e0b45a",
       cornerRadius: "8px",
       paddingAll: "10px",
@@ -550,7 +578,6 @@ export function helpFlexMessage(): LineOutboundMessage {
     ["!saya", "Cek jumlah bubble kamu"],
     ["!rank", "Lihat urutan keaktifan grup"],
     ["!residivis", "Daftar warga paling sering melanggar"],
-    ["!spin", "Putar roda hukuman untuk pelanggar"],
     ["!setting", "Atur target pesan & daftar hukuman grup"],
     ["!help", "Daftar perintah ini"],
   ];
@@ -576,50 +603,51 @@ export function helpFlexMessage(): LineOutboundMessage {
   return buildFlexCard({
     eyebrow: "CHATPOL PP HELP",
     title: "Daftar Perintah",
-    altText: "CHATPOL PP Help: !chatpol, !saya, !rank, !residivis, !spin, !setting",
+    altText: "CHATPOL PP Help: !chatpol, !saya, !rank, !residivis, !setting",
     bodyContents,
   });
 }
 
-export function spinFlexMessage(snapshot: ComplianceSnapshot): LineOutboundMessage {
-  const totals = complianceTotals(snapshot);
-  const violators = totals.pending;
-  const min = snapshot.weeklyMinimum ?? WEEKLY_MINIMUM;
+export function punishmentProcessingMessage(actorName: string) {
+  return `${actorName} menekan tombol hukuman. Chatpol sedang mengacak vonis untuk semua pelanggar...`;
+}
 
-  if (snapshot.punishmentEnabled === false) {
-    return buildFlexCard({
-      eyebrow: "CHATPOL PP SPIN",
-      title: formatPeriod(snapshot.period),
-      altText: "CHATPOL PP: Sistem hukuman sedang dinonaktifkan untuk grup ini.",
-      size: "kilo",
-      bodyContents: [
-        flexSection(
-          "Status",
-          "Sistem hukuman sedang nonaktif di grup ini. Aktifkan lagi lewat !setting.",
-          false,
-          "lg",
-        ),
-      ],
-      detailUrl: signedDashboardUrl(snapshot.scopeHash, "/settings"),
-      buttonLabel: "Buka Pengaturan",
-    });
-  }
-
-  const listText = violators.length
-    ? violators
-        .map((member, index) => `${index + 1}. ${member.name} (${member.count}/${min})`)
-        .join("\n")
-    : "Tidak ada pelanggar minggu lalu. Semua aman.";
+export function punishmentVerdictFlexMessage(
+  scopeHash: string,
+  periodLabel: string,
+  results: SpinResultItem[],
+): LineOutboundMessage {
+  const bodyContents: Array<Record<string, unknown>> = results.map((item, index) => ({
+    type: "box",
+    layout: "vertical",
+    margin: index === 0 ? "lg" : "md",
+    spacing: "xs",
+    contents: [
+      {
+        type: "text",
+        text: `${index + 1}. ${item.name}`,
+        size: "sm",
+        weight: "bold",
+        color: "#e0b45a",
+        wrap: true,
+      },
+      {
+        type: "text",
+        text: item.punishmentText,
+        size: "sm",
+        color: "#faf3ea",
+        wrap: true,
+      },
+    ],
+  }));
 
   return buildFlexCard({
-    eyebrow: "CHATPOL PP SPIN",
-    title: `Sidang ${formatPeriod(snapshot.period)}`,
-    altText: `CHATPOL PP Spin (${formatPeriod(snapshot.period)})`,
-    bodyContents: [
-      flexSection("Daftar Terdakwa", listText, false, "lg"),
-    ],
-    detailUrl: signedDashboardUrl(snapshot.scopeHash, "/spin"),
-    buttonLabel: "Putar Roda Hukuman",
+    eyebrow: "CHATPOL PP VONIS",
+    title: `Hasil Hukuman (${periodLabel})`,
+    altText: `CHATPOL PP: Hasil hukuman ${periodLabel} sudah keluar.`,
+    bodyContents,
+    detailUrl: signedDashboardUrl(scopeHash, "/spin"),
+    buttonLabel: "Lihat Status Hukuman",
   });
 }
 
@@ -769,12 +797,23 @@ export function weeklyReportFlexMessage(
     });
   }
 
+  const canPunish =
+    snapshot.complianceEnabled !== false &&
+    snapshot.punishmentEnabled !== false &&
+    violators.length > 0;
+
   return buildFlexCard({
     eyebrow: "CHATPOL PP REPORT",
     title: formatPeriod(snapshot.period),
     altText: `CHATPOL PP Report (${formatPeriod(snapshot.period)})`,
     bodyContents,
     heroUrl: podiumImageUrl(snapshot, options?.cacheBust),
+    postbackAction: canPunish
+      ? {
+          label: "Berikan Hukuman",
+          data: `action=spin&period=${encodeURIComponent(snapshot.period.start.toISOString())}`,
+        }
+      : null,
     detailUrl: signedDashboardUrl(snapshot.scopeHash),
   });
 }
