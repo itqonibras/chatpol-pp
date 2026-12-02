@@ -1,7 +1,7 @@
-import { complianceTotals, type ComplianceSnapshot } from "@/lib/compliance";
+import { complianceTotals, getCompliance, type ComplianceSnapshot } from "@/lib/compliance";
 import { db, hasDatabase } from "@/lib/db";
 import { getGroupSettings } from "@/lib/group-settings";
-import { formatPeriod, weeklyPeriodAt } from "@/lib/weekly";
+import { formatPeriod, previousWeeklyPeriod, weeklyPeriodAt } from "@/lib/weekly";
 
 export type RepeatViolator = {
   userHash: string;
@@ -88,6 +88,42 @@ export async function syncViolationsForPeriod(snapshot: ComplianceSnapshot) {
         ON CONFLICT(scope_hash, period_start, user_hash) DO NOTHING`,
     ),
   );
+}
+
+const backfilledScopes = new Set<string>();
+
+export async function backfillHistoricalViolations(scopeHash: string, maxWeeks = 26) {
+  if (!hasDatabase() || backfilledScopes.has(scopeHash)) return;
+  const sql = db();
+  const scopes = await sql`
+    SELECT first_enforcement_period_start, compliance_enabled
+    FROM scopes WHERE scope_hash=${scopeHash} LIMIT 1`;
+  const scope = scopes[0];
+  if (!scope || scope.compliance_enabled === false || !scope.first_enforcement_period_start) {
+    backfilledScopes.add(scopeHash);
+    return;
+  }
+
+  const firstEnforcedMs = new Date(String(scope.first_enforcement_period_start)).getTime();
+  const existingRows = await sql`
+    SELECT DISTINCT period_start FROM weekly_violations WHERE scope_hash=${scopeHash}`;
+  const existingStarts = new Set(
+    existingRows.map((row) => new Date(String(row.period_start)).getTime()),
+  );
+
+  let cursor = previousWeeklyPeriod(new Date());
+  let scanned = 0;
+  while (scanned < maxWeeks && cursor.start.getTime() >= firstEnforcedMs) {
+    if (!existingStarts.has(cursor.start.getTime())) {
+      const snapshot = await getCompliance(scopeHash, cursor);
+      if (snapshot) {
+        await syncViolationsForPeriod(snapshot);
+      }
+    }
+    cursor = previousWeeklyPeriod(cursor.start);
+    scanned++;
+  }
+  backfilledScopes.add(scopeHash);
 }
 
 export async function getRepeatViolators(scopeHash: string, limit = 20): Promise<RepeatViolator[]> {

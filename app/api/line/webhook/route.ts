@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { db, isDatabaseTimeout } from "@/lib/db";
 import { lineFailureCode, profileInfo, pushMessages, replyMessages, replyText, scopeName, type LineSource } from "@/lib/line";
+import { getUserBadge } from "@/lib/badges";
 import { getCompliance } from "@/lib/compliance";
 import { classifyMessage, type ChatpolCommand } from "@/lib/commands";
 import { lineRetryUuid, messageEventKey } from "@/lib/idempotency";
@@ -18,7 +19,12 @@ import {
 } from "@/lib/messages";
 import { hmacHex, validLineSignature } from "@/lib/privacy";
 import { enrichMemberNames, markMembersLeft, refreshGroupRegistry, registerMembers, sourceId } from "@/lib/registry";
-import { executeWeeklyPunishmentSpin, getRepeatViolators, syncViolationsForPeriod } from "@/lib/violations";
+import {
+  backfillHistoricalViolations,
+  executeWeeklyPunishmentSpin,
+  getRepeatViolators,
+  syncViolationsForPeriod,
+} from "@/lib/violations";
 import { nextFullPeriodStart, rollingLast7Days, weeklyPeriodAt } from "@/lib/weekly";
 
 type LineEvent = {
@@ -216,13 +222,23 @@ async function processCommand(event: LineEvent, scopeHash: string, userHash: str
       const snapshot = await timed("db compliance", () => getCompliance(scopeHash, weeklyPeriodAt(new Date())));
       if (!snapshot) return;
       if (command === "!chatpol") await timed("line reply", () => replyMessages(event.replyToken!, [chatpolFlexMessage(snapshot)]));
-      if (command === "!saya") await timed("line reply", () => replyMessages(event.replyToken!, [personalFlexMessage(snapshot, userHash)]));
+      if (command === "!saya") {
+        const member = snapshot.members.find((item) => item.userHash === userHash);
+        const isSafe = snapshot.complianceEnabled === false || (member ? member.count >= snapshot.weeklyMinimum : false);
+        const badge = member
+          ? await timed("db user badge", () => getUserBadge(scopeHash, userHash, isSafe)).catch(() => undefined)
+          : undefined;
+        await timed("line reply", () =>
+          replyMessages(event.replyToken!, [personalFlexMessage(snapshot, userHash, badge, String(Date.now()))]),
+        );
+      }
       if (command === "!rank" || command === "!bubble") await timed("line reply", () => replyMessages(event.replyToken!, [rankFlexMessage(snapshot)]));
     }
     if (command === "!help") {
       await timed("line reply", () => replyMessages(event.replyToken!, [helpFlexMessage()]));
     }
     if (command === "!residivis") {
+      await backfillHistoricalViolations(scopeHash).catch(() => {});
       const violators = await timed("db repeat violators", () => getRepeatViolators(scopeHash));
       await timed("line reply", () => replyMessages(event.replyToken!, [repeatViolatorsFlexMessage(scopeHash, violators)]));
     }

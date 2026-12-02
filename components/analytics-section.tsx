@@ -194,22 +194,6 @@ export function AnalyticsSection({
             </Card>
           </div>
 
-          {/* Weekly Fun Titles Strip (Kalong, Pejuang Deadline, Langganan Sidang) */}
-          {stats.weeklyTitles.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {stats.weeklyTitles.map((item) => (
-                <div
-                  key={item.title}
-                  className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-card px-3 py-1.5 text-xs"
-                >
-                  <span className="font-semibold text-primary">{item.title}</span>
-                  <span className="font-medium text-foreground">{item.holder}</span>
-                  <span className="text-muted-foreground">· {item.detail}</span>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
           {/* Main Analytical Area: 2-Week Comparison Line Chart (7 cols) + Compliance / Residivis Card (5 cols) */}
           <div className="grid flex-1 gap-4 lg:min-h-0 lg:grid-cols-12">
             <WeeklyComparisonChart

@@ -1,4 +1,5 @@
 import { signDashboardToken } from "@/lib/access-token";
+import type { UserBadge } from "@/lib/badges";
 import {
   complianceTotals,
   type ComplianceSnapshot,
@@ -248,6 +249,27 @@ export function podiumImageUrl(snapshot: ComplianceSnapshot, cacheBust?: string)
   return `${base}/api/og/podium?${params.toString()}`;
 }
 
+export function badgeImageUrl(
+  scopeHash: string,
+  userHash: string,
+  name: string,
+  badge: UserBadge,
+  cacheBust?: string,
+) {
+  const base = dashboardUrl();
+  if (!base || !base.startsWith("https://")) return null;
+  const params = new URLSearchParams({
+    scope: scopeHash,
+    user: userHash,
+    name,
+    title: badge.title,
+    accent: badge.accentColor,
+    bg: badge.pedestalBg,
+  });
+  if (cacheBust) params.set("t", cacheBust);
+  return `${base}/api/og/badge?${params.toString()}`;
+}
+
 function flexSection(label: string, text: string, bold = false, margin: "md" | "lg" = "md") {
   return {
     type: "box",
@@ -457,6 +479,8 @@ export function chatpolFlexMessage(
 export function personalFlexMessage(
   snapshot: ComplianceSnapshot,
   userHash: string,
+  badge?: UserBadge,
+  cacheBust?: string,
 ): LineOutboundMessage {
   const member = snapshot.members.find((item) => item.userHash === userHash);
   const min = snapshot.weeklyMinimum ?? WEEKLY_MINIMUM;
@@ -480,6 +504,9 @@ export function personalFlexMessage(
   }
 
   const isSafe = snapshot.complianceEnabled === false || member.count >= min;
+  const heroUrl = badge
+    ? badgeImageUrl(snapshot.scopeHash, userHash, member.name, badge, cacheBust)
+    : null;
 
   return buildFlexCard({
     eyebrow: "CHATPOL PP",
@@ -488,7 +515,8 @@ export function personalFlexMessage(
         ? `${member.name} (${member.count} pesan)`
         : `${member.name} (${member.count}/${min})`,
     altText: `CHATPOL PP: ${member.name} (${member.count}/${min}) - ${isSafe ? "Aman" : "Belum aman"}`,
-    size: "kilo",
+    heroUrl,
+    size: heroUrl ? "mega" : "kilo",
     bodyContents: [
       {
         type: "box",

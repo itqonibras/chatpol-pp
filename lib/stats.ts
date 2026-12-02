@@ -2,6 +2,7 @@ import { complianceTotals, getCompliance, type MemberCompliance } from "@/lib/co
 import { db, hasDatabase } from "@/lib/db";
 import { backfillMissingPictures } from "@/lib/registry";
 import {
+  backfillHistoricalViolations,
   DEMO_REPEAT_VIOLATORS,
   getRepeatViolators,
   syncViolationsForPeriod,
@@ -14,7 +15,6 @@ export type PodiumMember = { rank:number;userHash:string;name:string;pictureUrl:
 export type WeekOption = { key:string;label:string;isCurrent:boolean };
 export type GroupOption = { scopeHash:string;name:string };
 export type DayStat = { day:string;value:number;previous:number };
-export type WeeklyTitle = { title:string;holder:string;detail:string };
 export type DashboardStats = {
   isDemo:boolean; scopeHash:string; scopeName:string; range:string; lastWeekRange:string;
   selectedWeekKey:string; isCurrentWeek:boolean; availableWeeks:WeekOption[];
@@ -24,7 +24,6 @@ export type DashboardStats = {
   members:MemberCompliance[]; safeCount:number; pendingCount:number; exemptCount:number; enforced:boolean;
   complianceEnabled:boolean; punishmentEnabled:boolean;
   repeatViolators:RepeatViolator[];
-  weeklyTitles:WeeklyTitle[];
   registryComplete:boolean; reportedMemberCount:number|null; countdown:string; minimum:number;
 };
 
@@ -95,10 +94,6 @@ const demo: DashboardStats={
   peak:{day:"Jumat",value:19},lastEventLabel:"Data demo",redeliveryCount:0,members:demoMembers,
   safeCount:4,pendingCount:4,exemptCount:0,enforced:true,complianceEnabled:true,punishmentEnabled:true,
   repeatViolators:DEMO_REPEAT_VIOLATORS,
-  weeklyTitles:[
-    {title:"Kalong",holder:"Nibras",detail:"9 pesan (00.00-05.00 WIB)"},
-    {title:"Pejuang Deadline",holder:"Fauzan",detail:"Lolos target di hari Minggu"},
-  ],
   registryComplete:true,reportedMemberCount:8,countdown:"2 hari 4 jam",minimum:WEEKLY_MINIMUM,
 };
 
@@ -173,7 +168,7 @@ export async function getDashboardStats(options?: {
       availableWeeks:[{key:currentPeriod.key,label:"Minggu ini",isCurrent:true}],
       availableGroups,
       total:0,change:null,members:[],leaders:[],lastWeekMembers:[],safeCount:0,pendingCount:0,exemptCount:0,
-      repeatViolators:[],weeklyTitles:[],
+      repeatViolators:[],
       week:demo.week.map((d)=>({...d,value:0,previous:0})),peak:{day:"Senin",value:0},
       countdown:remainingLabel(now,currentPeriod.endExclusive),
     };
@@ -196,9 +191,10 @@ export async function getDashboardStats(options?: {
   ]);
   if (!snapshot) return demo;
   const resolvedLastWeek = period.key===lastPeriod.key ? snapshot : lastWeekSnapshot;
-  if (resolvedLastWeek) {
-    await syncViolationsForPeriod(resolvedLastWeek).catch(() => {});
-  }
+  await Promise.all([
+    resolvedLastWeek ? syncViolationsForPeriod(resolvedLastWeek).catch(() => {}) : Promise.resolve(),
+    backfillHistoricalViolations(scopeHash).catch(() => {}),
+  ]);
 
   const needsPictures =
     snapshot.members.some((m) => !m.pictureUrl) ||
@@ -211,7 +207,7 @@ export async function getDashboardStats(options?: {
   }));
 
   const previousStart=new Date(period.start.getTime()-7*86400000);
-  const [days,prevDays,totals,ingestion,repeatViolators,nightOwlRows,sundayClutchRows]=await Promise.all([
+  const [days,prevDays,totals,ingestion,repeatViolators]=await Promise.all([
     sql`SELECT
       extract(isodow from occurred_at AT TIME ZONE 'Asia/Jakarta')::int AS iso_day,
       count(*)::int AS bubble_count
@@ -230,48 +226,7 @@ export async function getDashboardStats(options?: {
       (COALESCE(sum(GREATEST(delivery_attempts-1,0)),0)+count(*) FILTER(WHERE was_redelivered AND delivery_attempts=1))::int redelivery_count
       FROM webhook_events WHERE scope_hash=${scopeHash}`,
     getRepeatViolators(scopeHash),
-    sql`SELECT p.display_name, count(*)::int AS night_count
-      FROM message_events m
-      JOIN participants p ON p.scope_hash=m.scope_hash AND p.user_hash=m.user_hash
-      WHERE m.scope_hash=${scopeHash} AND NOT m.is_unsent
-        AND m.occurred_at>=${period.start.toISOString()} AND m.occurred_at<${period.endExclusive.toISOString()}
-        AND extract(hour from m.occurred_at AT TIME ZONE 'Asia/Jakarta') < 5
-      GROUP BY p.display_name ORDER BY night_count DESC, p.display_name ASC LIMIT 1`,
-    sql`SELECT p.display_name,
-        count(*) FILTER (WHERE extract(isodow from m.occurred_at AT TIME ZONE 'Asia/Jakarta') < 7)::int AS before_sun,
-        count(*)::int AS total_week
-      FROM message_events m
-      JOIN participants p ON p.scope_hash=m.scope_hash AND p.user_hash=m.user_hash
-      WHERE m.scope_hash=${scopeHash} AND NOT m.is_unsent
-        AND m.occurred_at>=${period.start.toISOString()} AND m.occurred_at<${period.endExclusive.toISOString()}
-      GROUP BY p.display_name
-      HAVING count(*) >= ${snapshot.weeklyMinimum}
-        AND count(*) FILTER (WHERE extract(isodow from m.occurred_at AT TIME ZONE 'Asia/Jakarta') < 7) < ${snapshot.weeklyMinimum}
-      ORDER BY total_week DESC, p.display_name ASC LIMIT 1`,
   ]);
-
-  const weeklyTitles: WeeklyTitle[] = [];
-  if (nightOwlRows[0] && Number(nightOwlRows[0].night_count) > 0) {
-    weeklyTitles.push({
-      title: "Kalong",
-      holder: String(nightOwlRows[0].display_name),
-      detail: `${Number(nightOwlRows[0].night_count)} pesan (00.00-05.00 WIB)`,
-    });
-  }
-  if (snapshot.complianceEnabled && sundayClutchRows[0]) {
-    weeklyTitles.push({
-      title: "Pejuang Deadline",
-      holder: String(sundayClutchRows[0].display_name),
-      detail: "Lolos target di hari Minggu",
-    });
-  }
-  if (repeatViolators[0] && repeatViolators[0].violationCount > 0) {
-    weeklyTitles.push({
-      title: "Langganan Sidang",
-      holder: repeatViolators[0].name,
-      detail: `${repeatViolators[0].violationCount}x melanggar`,
-    });
-  }
 
   const names=["Sen","Sel","Rab","Kam","Jum","Sab","Min"],long=["Senin","Selasa","Rabu","Kamis","Jumat","Sabtu","Minggu"];
   const byDay=new Map(days.map((d)=>[Number(d.iso_day),Number(d.bubble_count)]));
@@ -294,7 +249,7 @@ export async function getDashboardStats(options?: {
     lastEventLabel:freshnessLabel(ingestion[0]?.last_received_at),redeliveryCount:Number(ingestion[0]?.redelivery_count??0),
     members:membersWithPictures,safeCount:compliance.safe.length,pendingCount:compliance.pending.length,exemptCount:compliance.exempt.length,
     enforced:snapshot.enforced,complianceEnabled:snapshot.complianceEnabled,punishmentEnabled:snapshot.punishmentEnabled,
-    repeatViolators,weeklyTitles,
+    repeatViolators,
     registryComplete:snapshot.registryComplete,reportedMemberCount:snapshot.reportedMemberCount,
     countdown:isCurrentWeek ? remainingLabel(now,period.endExclusive) : "Periode selesai",minimum:snapshot.weeklyMinimum,
   };
