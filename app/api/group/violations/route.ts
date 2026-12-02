@@ -4,7 +4,12 @@ import { db, hasDatabase } from "@/lib/db";
 import { lineRetryUuid } from "@/lib/idempotency";
 import { pushMessages, pushText } from "@/lib/line";
 import { punishmentProcessingMessage, punishmentVerdictFlexMessage } from "@/lib/messages";
-import { executeWeeklyPunishmentSpin, getViolationRecords, setPunishmentStatus } from "@/lib/violations";
+import {
+  executeWeeklyPunishmentSpin,
+  getViolationRecords,
+  resetPeriodPunishments,
+  setPunishmentStatus,
+} from "@/lib/violations";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,8 +52,8 @@ export async function POST(request: Request) {
     const scopes = await sql`SELECT raw_scope_id FROM scopes WHERE scope_hash=${scopeHash} AND raw_scope_id IS NOT NULL LIMIT 1`;
     const rawScopeId = scopes[0]?.raw_scope_id ? String(scopes[0].raw_scope_id) : null;
     if (rawScopeId) {
-      const startRetryKey = await lineRetryUuid(`spin-start:${scopeHash}:${outcome.periodStart}`);
-      const verdictRetryKey = await lineRetryUuid(`spin-verdict:${scopeHash}:${outcome.periodStart}`);
+      const startRetryKey = await lineRetryUuid(`spin-start:${scopeHash}:${outcome.periodStart}:${outcome.spinToken}`);
+      const verdictRetryKey = await lineRetryUuid(`spin-verdict:${scopeHash}:${outcome.periodStart}:${outcome.spinToken}`);
       await pushText(rawScopeId, punishmentProcessingMessage("Seseorang lewat dashboard"), startRetryKey).catch(() => {});
       after(async () => {
         await new Promise((resolve) => setTimeout(resolve, 2_500));
@@ -80,6 +85,25 @@ export async function PATCH(request: Request) {
     return Response.json({ ok: false, error: "invalid_fields" }, { status: 400 });
   }
   await setPunishmentStatus(access.scopeHash, body.periodStart, body.userHash, body.status);
+  const records = await getViolationRecords(access.scopeHash);
+  return Response.json({ ok: true, records });
+}
+
+export async function DELETE(request: Request) {
+  const access = authFromRequest(request);
+  if (!access.ok || !access.scopeHash || !access.isAdmin) {
+    return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+  }
+  let body: { periodStart?: string };
+  try {
+    body = (await request.json()) as { periodStart?: string };
+  } catch {
+    return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
+  }
+  if (!body.periodStart) {
+    return Response.json({ ok: false, error: "missing_period" }, { status: 400 });
+  }
+  await resetPeriodPunishments(access.scopeHash, body.periodStart);
   const records = await getViolationRecords(access.scopeHash);
   return Response.json({ ok: true, records });
 }

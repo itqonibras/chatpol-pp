@@ -354,7 +354,7 @@ async function processEvent(event: LineEvent) {
       );
 
       const targetId = rawScopeId(source);
-      const retryKey = await lineRetryUuid(`spin-verdict:${scopeHash}:${outcome.periodStart}`);
+      const retryKey = await lineRetryUuid(`spin-verdict:${scopeHash}:${outcome.periodStart}:${outcome.spinToken}`);
       after(async () => {
         await new Promise((resolve) => setTimeout(resolve, 2_500));
         try {

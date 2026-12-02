@@ -77,6 +77,7 @@ export default async function SpinPage({
       initialRecords={records}
       authQuery={authQuery}
       isDemo={stats.isDemo}
+      isAdmin={access.isAdmin}
     />
   );
 }

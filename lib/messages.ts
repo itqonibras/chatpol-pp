@@ -638,7 +638,7 @@ export function helpFlexMessage(): LineOutboundMessage {
 }
 
 export function punishmentProcessingMessage(actorName: string) {
-  return `${actorName} menekan tombol hukuman. Chatpol sedang mengacak vonis untuk semua pelanggar...`;
+  return `${actorName} memutar hukuman, sedang diacak.`;
 }
 
 export function punishmentVerdictFlexMessage(

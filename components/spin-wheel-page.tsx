@@ -49,6 +49,7 @@ export function SpinWheelPage({
   initialRecords,
   authQuery,
   isDemo,
+  isAdmin = false,
 }: {
   scopeName: string;
   complianceEnabled: boolean;
@@ -57,10 +58,12 @@ export function SpinWheelPage({
   initialRecords: ViolationRecord[];
   authQuery: string;
   isDemo: boolean;
+  isAdmin?: boolean;
 }) {
   const [records, setRecords] = useState<ViolationRecord[]>(initialRecords);
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [latestResults, setLatestResults] = useState<SpinResultItem[] | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -155,6 +158,44 @@ export function SpinWheelPage({
     } catch {
       setSpinning(false);
       setStatusMessage("Gagal memproses spin. Coba lagi.");
+    }
+  }
+
+  async function handleResetPeriod() {
+    if (!isAdmin || !latestPeriodStart || resetting) return;
+    setResetting(true);
+    setStatusMessage(null);
+    if (isDemo) {
+      setRecords((prev) =>
+        prev.map((item) =>
+          item.periodStart === latestPeriodStart
+            ? { ...item, punishmentText: null, status: "pending", assignedAt: null, completedAt: null }
+            : item,
+        ),
+      );
+      setLatestResults(null);
+      setResetting(false);
+      setStatusMessage("Vonis periode ini direset (mode demo).");
+      return;
+    }
+    try {
+      const res = await fetch(`/api/group/violations${authQuery}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ periodStart: latestPeriodStart }),
+      });
+      const data = (await res.json()) as { ok?: boolean; records?: ViolationRecord[] };
+      if (!res.ok || !data.ok) {
+        setStatusMessage("Gagal mereset vonis periode ini.");
+      } else {
+        if (data.records) setRecords(data.records);
+        setLatestResults(null);
+        setStatusMessage("Vonis periode ini direset. Roda siap diputar ulang.");
+      }
+    } catch {
+      setStatusMessage("Gagal mereset vonis. Coba lagi.");
+    } finally {
+      setResetting(false);
     }
   }
 
@@ -325,6 +366,18 @@ export function SpinWheelPage({
                   </>
                 )}
               </Button>
+
+              {isAdmin && latestPeriodAlreadySpun && latestPeriodStart ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetPeriod}
+                  disabled={resetting || spinning}
+                >
+                  {resetting ? "Mereset..." : "Reset Vonis Periode Ini"}
+                </Button>
+              ) : null}
 
               {latestResults && latestResults.length > 0 ? (
                 <div className="w-full space-y-2 rounded-xl border border-primary/40 bg-background p-4">

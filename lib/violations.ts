@@ -212,7 +212,7 @@ export type SpinResultItem = {
 };
 
 export type ExecuteSpinOutcome =
-  | { ok: true; periodStart: string; periodLabel: string; results: SpinResultItem[] }
+  | { ok: true; periodStart: string; periodLabel: string; spinToken: string; results: SpinResultItem[] }
   | { ok: false; reason: "disabled" | "no_violators" | "already_spun" };
 
 export async function executeWeeklyPunishmentSpin(
@@ -241,7 +241,7 @@ export async function executeWeeklyPunishmentSpin(
       punishmentText:
         settings.punishments[Math.floor(Math.random() * settings.punishments.length)],
     }));
-    return { ok: true, periodStart: periodStartIso, periodLabel, results };
+    return { ok: true, periodStart: periodStartIso, periodLabel, spinToken: String(Date.now()), results };
   }
 
   const sql = db();
@@ -266,8 +266,10 @@ export async function executeWeeklyPunishmentSpin(
       settings.punishments[Math.floor(Math.random() * settings.punishments.length)],
   }));
 
-  const updated = await sql.transaction((tx) =>
-    results.map(
+  const lockKey = `spin:${scopeHash}:${periodStartIso}`;
+  const txResults = await sql.transaction((tx) => [
+    tx`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`,
+    ...results.map(
       (item) => tx`
         UPDATE weekly_violations
         SET punishment_text=${item.punishmentText},
@@ -280,14 +282,31 @@ export async function executeWeeklyPunishmentSpin(
           AND punishment_text IS NULL
         RETURNING user_hash`,
     ),
-  );
+  ]);
 
+  const updated = txResults.slice(1);
   const anyUpdated = updated.some((res) => res.length > 0);
   if (!anyUpdated) {
     return { ok: false, reason: "already_spun" };
   }
 
-  return { ok: true, periodStart: periodStartIso, periodLabel, results };
+  return { ok: true, periodStart: periodStartIso, periodLabel, spinToken: String(Date.now()), results };
+}
+
+export async function resetPeriodPunishments(
+  scopeHash: string,
+  periodStartIso: string,
+) {
+  if (!hasDatabase()) return;
+  const sql = db();
+  await sql`
+    UPDATE weekly_violations
+    SET punishment_text=NULL,
+        status='pending',
+        assigned_at=NULL,
+        completed_at=NULL
+    WHERE scope_hash=${scopeHash}
+      AND period_start=${periodStartIso}`;
 }
 
 export async function setPunishmentStatus(

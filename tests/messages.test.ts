@@ -134,7 +134,7 @@ test("flex message !dev-chatpol, !dev-saya, !dev-rank, dan !dev-help valid",()=>
   assert.equal(repeatViolatorsFlexMessage("scope",DEMO_REPEAT_VIOLATORS).type,"flex");
   assert.equal(settingsFlexMessage("scope",DEFAULT_GROUP_SETTINGS).type,"flex");
   assert.equal(reminderFlexMessage(snapshot()).type,"flex");
-  assert.match(punishmentProcessingMessage("Nibras"),/Nibras menekan tombol hukuman/);
+  assert.equal(punishmentProcessingMessage("Nibras"),"Nibras memutar hukuman, sedang diacak.");
   assert.equal(punishmentVerdictFlexMessage("scope","17-23 Agu 2026",[{userHash:"u",name:"fauzan",punishmentText:"Traktir kopi"}]).type,"flex");
 });
 
