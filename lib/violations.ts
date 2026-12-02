@@ -249,7 +249,9 @@ export async function executeWeeklyPunishmentSpin(
     SELECT v.user_hash, p.display_name, v.punishment_text
     FROM weekly_violations v
     JOIN participants p ON p.scope_hash=v.scope_hash AND p.user_hash=v.user_hash
-    WHERE v.scope_hash=${scopeHash} AND v.period_start=${periodStartIso}
+    WHERE v.scope_hash=${scopeHash}
+      AND v.period_start >= (${periodStartIso}::timestamptz - interval '1 millisecond')
+      AND v.period_start <= (${periodStartIso}::timestamptz + interval '1 millisecond')
     ORDER BY p.display_name ASC`;
 
   if (!rows.length) {
@@ -277,7 +279,8 @@ export async function executeWeeklyPunishmentSpin(
             assigned_at=now(),
             completed_at=NULL
         WHERE scope_hash=${scopeHash}
-          AND period_start=${periodStartIso}
+          AND period_start >= (${periodStartIso}::timestamptz - interval '1 millisecond')
+          AND period_start <= (${periodStartIso}::timestamptz + interval '1 millisecond')
           AND user_hash=${item.userHash}
           AND punishment_text IS NULL
         RETURNING user_hash`,
@@ -327,6 +330,7 @@ export async function setPunishmentStatus(
     SET status=${status},
         completed_at=${status === "done" ? new Date().toISOString() : null}
     WHERE scope_hash=${scopeHash}
-      AND period_start=${periodStart}
+      AND period_start >= (${periodStart}::timestamptz - interval '1 millisecond')
+      AND period_start <= (${periodStart}::timestamptz + interval '1 millisecond')
       AND user_hash=${userHash}`;
 }
