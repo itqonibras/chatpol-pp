@@ -1,10 +1,48 @@
 import { db, hasDatabase } from "@/lib/db";
 
+export type BadgeKey =
+  | "raja-panggung"
+  | "langganan-sidang"
+  | "hantu-grup"
+  | "kalong"
+  | "anak-pagi"
+  | "kolektor-stiker"
+  | "tukang-pap"
+  | "pejuang-deadline"
+  | "warga-teladan"
+  | "warga-santai";
+
 export type UserBadge = {
+  key: BadgeKey;
   title: string;
   accentColor: string;
   pedestalBg: string;
 };
+
+export const BADGE_CATALOG: readonly UserBadge[] = [
+  { key: "raja-panggung", title: "Raja Panggung", accentColor: "#E0B45A", pedestalBg: "#4a3414" },
+  { key: "langganan-sidang", title: "Langganan Sidang", accentColor: "#E89B6C", pedestalBg: "#3d1b18" },
+  { key: "hantu-grup", title: "Hantu Grup", accentColor: "#C8CDD3", pedestalBg: "#22141a" },
+  { key: "kalong", title: "Kalong", accentColor: "#E0B45A", pedestalBg: "#2c1622" },
+  { key: "anak-pagi", title: "Anak Pagi", accentColor: "#F5C76B", pedestalBg: "#3b2816" },
+  { key: "kolektor-stiker", title: "Kolektor Stiker", accentColor: "#E59866", pedestalBg: "#361a18" },
+  { key: "tukang-pap", title: "Tukang Pap", accentColor: "#E07A8C", pedestalBg: "#331720" },
+  { key: "pejuang-deadline", title: "Pejuang Deadline", accentColor: "#E89B6C", pedestalBg: "#381c16" },
+  { key: "warga-teladan", title: "Warga Teladan", accentColor: "#7CC99A", pedestalBg: "#1d2b22" },
+  { key: "warga-santai", title: "Warga Santai", accentColor: "#9EC5D6", pedestalBg: "#1d2530" },
+] as const;
+
+const BY_KEY = new Map<BadgeKey, UserBadge>(BADGE_CATALOG.map((b) => [b.key, b]));
+
+export function badgeByKey(key: BadgeKey): UserBadge {
+  return BY_KEY.get(key) ?? BADGE_CATALOG[8];
+}
+
+export function badgeByIndex(oneBasedIndex: number): UserBadge {
+  const safe = Number.isFinite(oneBasedIndex) ? Math.floor(oneBasedIndex) : 1;
+  const idx = ((safe - 1) % BADGE_CATALOG.length + BADGE_CATALOG.length) % BADGE_CATALOG.length;
+  return BADGE_CATALOG[idx];
+}
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1_000;
 
@@ -14,9 +52,7 @@ export async function getUserBadge(
   isSafeThisWeek: boolean,
 ): Promise<UserBadge> {
   if (!hasDatabase()) {
-    return isSafeThisWeek
-      ? { title: "Warga Teladan", accentColor: "#E0B45A", pedestalBg: "#4a3414" }
-      : { title: "Warga Santai", accentColor: "#C8CDD3", pedestalBg: "#26141b" };
+    return isSafeThisWeek ? badgeByKey("warga-teladan") : badgeByKey("warga-santai");
   }
 
   const sql = db();
@@ -54,32 +90,14 @@ export async function getUserBadge(
   const isTop1 =
     topRows[0] && String(topRows[0].user_hash) === userHash && Number(topRows[0].total) >= 10;
 
-  if (isTop1) {
-    return { title: "Raja Panggung", accentColor: "#E0B45A", pedestalBg: "#4a3414" };
-  }
-  if (violations >= 2) {
-    return { title: "Langganan Sidang", accentColor: "#E89B6C", pedestalBg: "#3d1b18" };
-  }
-  if (total <= 3) {
-    return { title: "Hantu Grup", accentColor: "#C8CDD3", pedestalBg: "#22141a" };
-  }
-  if (total >= 5 && nightCount / total >= 0.3) {
-    return { title: "Kalong", accentColor: "#E0B45A", pedestalBg: "#2c1622" };
-  }
-  if (total >= 5 && morningCount / total >= 0.35) {
-    return { title: "Anak Pagi", accentColor: "#E0B45A", pedestalBg: "#3b2816" };
-  }
-  if (total >= 5 && stickerCount / total >= 0.35) {
-    return { title: "Kolektor Stiker", accentColor: "#CD8B5A", pedestalBg: "#361a18" };
-  }
-  if (total >= 5 && mediaCount / total >= 0.25) {
-    return { title: "Tukang Pap", accentColor: "#CD8B5A", pedestalBg: "#331720" };
-  }
-  if (total >= 5 && sundayCount / total >= 0.35) {
-    return { title: "Pejuang Deadline", accentColor: "#E89B6C", pedestalBg: "#381c16" };
-  }
-  if (isSafeThisWeek) {
-    return { title: "Warga Teladan", accentColor: "#7CC99A", pedestalBg: "#1d2b22" };
-  }
-  return { title: "Warga Santai", accentColor: "#C8CDD3", pedestalBg: "#26141b" };
+  if (isTop1) return badgeByKey("raja-panggung");
+  if (violations >= 2) return badgeByKey("langganan-sidang");
+  if (total <= 3) return badgeByKey("hantu-grup");
+  if (total >= 5 && nightCount / total >= 0.3) return badgeByKey("kalong");
+  if (total >= 5 && morningCount / total >= 0.35) return badgeByKey("anak-pagi");
+  if (total >= 5 && stickerCount / total >= 0.35) return badgeByKey("kolektor-stiker");
+  if (total >= 5 && mediaCount / total >= 0.25) return badgeByKey("tukang-pap");
+  if (total >= 5 && sundayCount / total >= 0.35) return badgeByKey("pejuang-deadline");
+  if (isSafeThisWeek) return badgeByKey("warga-teladan");
+  return badgeByKey("warga-santai");
 }

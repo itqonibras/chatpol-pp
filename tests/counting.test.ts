@@ -21,3 +21,10 @@ test("teks yang hanya menyerupai command tetap dihitung", () => {
   assert.equal(classifyMessage({ type: "text", text: "!chatpol sekarang" }).countBubble, true);
   assert.equal(classifyMessage({ type: "text", text: "halo !saya" }).countBubble, true);
 });
+
+test("!dev-saya-n diparse sebagai command !dev-saya dengan index badge", () => {
+  const res = classifyMessage({ type: "text", text: " !DEV-SAYA-4 " });
+  assert.equal(res.command, "!dev-saya");
+  assert.equal(res.countBubble, false);
+  assert.equal(res.devBadgeIndex, 4);
+});

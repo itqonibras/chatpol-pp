@@ -262,6 +262,7 @@ export function badgeImageUrl(
     scope: scopeHash,
     user: userHash,
     name,
+    key: badge.key,
     title: badge.title,
     accent: badge.accentColor,
     bg: badge.pedestalBg,

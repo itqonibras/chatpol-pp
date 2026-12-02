@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { db, isDatabaseTimeout } from "@/lib/db";
 import { lineFailureCode, profileInfo, pushMessages, replyMessages, replyText, scopeName, type LineSource } from "@/lib/line";
-import { getUserBadge } from "@/lib/badges";
+import { badgeByIndex, getUserBadge } from "@/lib/badges";
 import { getCompliance } from "@/lib/compliance";
 import { classifyMessage, type ChatpolCommand } from "@/lib/commands";
 import { lineRetryUuid, messageEventKey } from "@/lib/idempotency";
@@ -212,10 +212,16 @@ async function enrichNames(source: LineSource, scopeHash: string, userHash: stri
   }
 }
 
-async function processCommand(event: LineEvent, scopeHash: string, userHash: string, command: ChatpolCommand | null) {
+async function processCommand(
+  event: LineEvent,
+  scopeHash: string,
+  userHash: string,
+  command: ChatpolCommand | null,
+  devBadgeIndex?: number,
+) {
   if (!event.replyToken || !command) return;
   try {
-    if (["!chatpol","!saya","!rank","!bubble"].includes(command ?? "")) {
+    if (["!chatpol","!saya","!dev-saya","!rank","!bubble"].includes(command ?? "")) {
       if (command === "!chatpol" && event.source.type === "group" && event.source.groupId) {
         deferred("registry refresh", () => refreshGroupRegistry(scopeHash,event.source.groupId!,new Date()));
       }
@@ -228,6 +234,12 @@ async function processCommand(event: LineEvent, scopeHash: string, userHash: str
         const badge = member
           ? await timed("db user badge", () => getUserBadge(scopeHash, userHash, isSafe)).catch(() => undefined)
           : undefined;
+        await timed("line reply", () =>
+          replyMessages(event.replyToken!, [personalFlexMessage(snapshot, userHash, badge, String(Date.now()))]),
+        );
+      }
+      if (command === "!dev-saya") {
+        const badge = badgeByIndex(devBadgeIndex ?? 1);
         await timed("line reply", () =>
           replyMessages(event.replyToken!, [personalFlexMessage(snapshot, userHash, badge, String(Date.now()))]),
         );
@@ -378,7 +390,9 @@ async function processEvent(event: LineEvent) {
     return;
   }
   deferred("name enrichment", () => enrichNames(source, scopeHash, userHash));
-  await timed("command handling", () => processCommand(event, scopeHash, userHash, classification.command));
+  await timed("command handling", () =>
+    processCommand(event, scopeHash, userHash, classification.command, classification.devBadgeIndex),
+  );
 }
 
 export async function POST(request: Request) {

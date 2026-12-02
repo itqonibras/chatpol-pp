@@ -121,12 +121,12 @@ test("flex message !dev-chatpol, !dev-saya, !dev-rank, dan !dev-help valid",()=>
   process.env.NEXT_PUBLIC_APP_URL="https://chatpol-pp.vercel.app/";
   assert.equal(chatpolFlexMessage(snapshot()).type,"flex");
   assert.equal(personalFlexMessage(snapshot(),"n").type,"flex");
-  const badged=personalFlexMessage(snapshot(),"n",{title:"Kalong",accentColor:"#E0B45A",pedestalBg:"#2c1622"},"123");
+  const badged=personalFlexMessage(snapshot(),"n",{key:"kalong",title:"Kalong",accentColor:"#E0B45A",pedestalBg:"#2c1622"},"123");
   assert.equal(badged.type,"flex");
   if (badged.type==="flex") {
     const body=badged.contents.body as { contents?: Array<{ type?: string; url?: string }> };
     const image=body.contents?.find((item)=>item.type==="image");
-    assert.match(image?.url ?? "",/^https:\/\/chatpol-pp\.vercel\.app\/api\/og\/badge\?.*title=Kalong.*t=123$/);
+    assert.match(image?.url ?? "",/^https:\/\/chatpol-pp\.vercel\.app\/api\/og\/badge\?.*key=kalong.*title=Kalong.*t=123$/);
   }
   assert.equal(personalFlexMessage(snapshot(),"missing").type,"flex");
   assert.equal(rankFlexMessage(snapshot()).type,"flex");
