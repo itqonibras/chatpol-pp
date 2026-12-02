@@ -346,7 +346,7 @@ export function PodiumStage({
           <Card className="flex flex-1 flex-col border-0 bg-card/85 shadow-none lg:min-h-0">
             <CardHeader className="pb-2">
               <CardTitle className="font-heading text-lg">
-                Final ranking
+                Final Ranking
               </CardTitle>
             </CardHeader>
 

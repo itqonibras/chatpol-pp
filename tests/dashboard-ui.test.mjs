@@ -14,7 +14,7 @@ test("dashboard membagi 2 section penuh dengan podium minggu lalu dan analitik 2
   assert.match(podium, /id="podium"/);
   assert.match(podium, /Panggung Juara Minggu Lalu/);
   assert.match(podium, /CrownSvg/);
-  assert.match(podium, /Final ranking/);
+  assert.match(podium, /Final Ranking/);
   assert.match(podium, /overflow-y-auto/);
   assert.doesNotMatch(podium, /Jeda gerak/);
   assert.match(analytics, /id="analitik"/);

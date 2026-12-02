@@ -307,7 +307,7 @@ export function AnalyticsSection({
         </div>
 
         {/* Footer with honest status & registry note */}
-        <footer className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-muted-foreground">
+        <footer className="flex flex-col items-center justify-center gap-1.5 pt-2 text-center text-xs text-muted-foreground sm:flex-row sm:flex-wrap sm:justify-between sm:gap-2 sm:text-left">
           <p>
             Chatpol PP · {stats.isDemo ? "Data demo" : "Data langsung"} · Isi
             chat tidak disimpan
