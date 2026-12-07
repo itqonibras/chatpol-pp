@@ -3,10 +3,11 @@ import { db, isDatabaseTimeout } from "@/lib/db";
 import { lineFailureCode, profileInfo, pushMessages, replyMessages, replyText, scopeName, type LineSource } from "@/lib/line";
 import { badgeByIndex, getUserBadge } from "@/lib/badges";
 import { getCompliance } from "@/lib/compliance";
-import { classifyMessage, type ChatpolCommand } from "@/lib/commands";
+import { classifyMessage, type ChatpolCommand, type LineMentionee } from "@/lib/commands";
 import { lineRetryUuid, messageEventKey } from "@/lib/idempotency";
 import { getGroupSettings } from "@/lib/group-settings";
 import {
+  activePunishmentsFlexMessage,
   chatpolFlexMessage,
   helpFlexMessage,
   personalFlexMessage,
@@ -15,6 +16,8 @@ import {
   rankFlexMessage,
   repeatViolatorsFlexMessage,
   settingsFlexMessage,
+  unknownCommandMessage,
+  verifyPunishmentFlexMessage,
   weeklyReportFlexMessage,
 } from "@/lib/messages";
 import { hmacHex, validLineSignature } from "@/lib/privacy";
@@ -22,9 +25,12 @@ import { enrichMemberNames, markMembersLeft, refreshGroupRegistry, registerMembe
 import {
   backfillHistoricalViolations,
   executeWeeklyPunishmentSpin,
+  getPendingPunishments,
   getRepeatViolators,
+  getUserPendingPunishment,
   isWeekAlreadySpun,
   syncViolationsForPeriod,
+  verifyPunishmentDone,
 } from "@/lib/violations";
 import { nextFullPeriodStart, previousWeeklyPeriod, weeklyPeriodAt } from "@/lib/weekly";
 
@@ -35,7 +41,12 @@ type LineEvent = {
   replyToken?: string;
   deliveryContext?: { isRedelivery?: boolean };
   source: LineSource;
-  message?: { id: string; type: string; text?: string };
+  message?: {
+    id: string;
+    type: string;
+    text?: string;
+    mention?: { mentionees?: LineMentionee[] };
+  };
   postback?: { data?: string };
   unsend?: { messageId: string };
   joined?: { members?: Array<{type:string;userId?:string}> };
@@ -43,6 +54,30 @@ type LineEvent = {
 };
 
 export const runtime = "nodejs";
+
+const postbackCooldowns = new Map<string, number>();
+
+function allowWithCooldown(key: string, ttlMs = 20_000): boolean {
+  const now = Date.now();
+  const prev = postbackCooldowns.get(key);
+  if (prev && now - prev < ttlMs) return false;
+  postbackCooldowns.set(key, now);
+  if (postbackCooldowns.size > 200) {
+    for (const [k, ts] of postbackCooldowns) {
+      if (now - ts >= ttlMs) postbackCooldowns.delete(k);
+    }
+  }
+  return true;
+}
+
+async function resolveActorName(scopeHash: string, source: LineSource, userHash: string | null) {
+  if (!source.userId || !userHash) return "Seseorang";
+  const sql = db();
+  const found = await sql`SELECT display_name FROM participants WHERE scope_hash=${scopeHash} AND user_hash=${userHash} LIMIT 1`;
+  if (found[0]?.display_name) return String(found[0].display_name);
+  const profile = await profileInfo(source);
+  return profile?.displayName || "Seseorang";
+}
 
 function rawScopeId(source: LineSource) {
   return sourceId(source);
@@ -232,11 +267,16 @@ async function processCommand(
       if (command === "!saya") {
         const member = snapshot.members.find((item) => item.userHash === userHash);
         const isSafe = snapshot.complianceEnabled === false || (member ? member.count >= snapshot.weeklyMinimum : false);
-        const badge = member
-          ? await timed("db user badge", () => getUserBadge(scopeHash, userHash, isSafe)).catch(() => undefined)
-          : undefined;
+        const [badge, pendingPunishment] = await Promise.all([
+          member
+            ? timed("db user badge", () => getUserBadge(scopeHash, userHash, isSafe)).catch(() => undefined)
+            : Promise.resolve(undefined),
+          getUserPendingPunishment(scopeHash, userHash).catch(() => null),
+        ]);
         await timed("line reply", () =>
-          replyMessages(event.replyToken!, [personalFlexMessage(snapshot, userHash, badge, String(Date.now()))]),
+          replyMessages(event.replyToken!, [
+            personalFlexMessage(snapshot, userHash, badge, String(Date.now()), pendingPunishment?.punishmentText ?? null),
+          ]),
         );
       }
       if (command === "!dev-saya") {
@@ -249,6 +289,26 @@ async function processCommand(
     }
     if (command === "!help") {
       await timed("line reply", () => replyMessages(event.replyToken!, [helpFlexMessage()]));
+    }
+    if (command === "!unknown") {
+      await timed("line reply", () => replyText(event.replyToken!, unknownCommandMessage()));
+    }
+    if (command === "!hukuman") {
+      const pending = await timed("db pending punishments", () => getPendingPunishments(scopeHash));
+      await timed("line reply", () => replyMessages(event.replyToken!, [activePunishmentsFlexMessage(scopeHash, pending)]));
+    }
+    if (command === "!lunas") {
+      const pending = await getUserPendingPunishment(scopeHash, userHash);
+      if (!pending || !pending.punishmentText) {
+        await timed("line reply", () => replyText(event.replyToken!, "Kamu tidak punya tunggakan hukuman saat ini."));
+        return;
+      }
+      if (!allowWithCooldown(`claim:${scopeHash}:${userHash}:${pending.periodStart}`, 20_000)) return;
+      await timed("line reply", () =>
+        replyMessages(event.replyToken!, [
+          verifyPunishmentFlexMessage(pending.name, pending.punishmentText!, pending.periodStart, userHash),
+        ]),
+      );
     }
     if (command === "!residivis") {
       await backfillHistoricalViolations(scopeHash).catch(() => {});
@@ -320,27 +380,26 @@ async function processEvent(event: LineEvent) {
   }
 
   if (event.type === "postback" && event.postback?.data) {
-    await timed("db delivery", () => recordDelivery(event, scopeHash));
+    deferred("db delivery", () => recordDelivery(event, scopeHash));
+    if (!event.replyToken) return;
     const params = new URLSearchParams(event.postback.data);
-    if (params.get("action") === "spin" && event.replyToken) {
+    const action = params.get("action");
+    const actorUserHash = source.userId ? await hmacHex(`user:${source.userId}`) : null;
+
+    if (action === "spin") {
       const periodIso = params.get("period");
       if (!periodIso) return;
 
-      let actorName = "Seseorang";
-      if (source.userId) {
-        const userHash = await hmacHex(`user:${source.userId}`);
-        const sql = db();
-        const found = await sql`SELECT display_name FROM participants WHERE scope_hash=${scopeHash} AND user_hash=${userHash} LIMIT 1`;
-        if (found[0]?.display_name) {
-          actorName = String(found[0].display_name);
-        } else {
-          const profile = await profileInfo(source);
-          if (profile?.displayName) actorName = profile.displayName;
-        }
-      }
+      const [actorName, outcome] = await Promise.all([
+        resolveActorName(scopeHash, source, actorUserHash),
+        executeWeeklyPunishmentSpin(scopeHash, periodIso),
+      ]);
 
-      const outcome = await executeWeeklyPunishmentSpin(scopeHash, periodIso);
       if (!outcome.ok) {
+        if (outcome.reason === "already_spun") {
+          if (outcome.justSpun) return;
+          if (!allowWithCooldown(`already_spun:${scopeHash}:${periodIso}`, 20_000)) return;
+        }
         const msg =
           outcome.reason === "already_spun"
             ? "Hukuman untuk periode ini sudah dijatuhkan."
@@ -362,14 +421,65 @@ async function processEvent(event: LineEvent) {
         try {
           await pushMessages(
             targetId,
-            [punishmentVerdictFlexMessage(scopeHash, outcome.periodLabel, outcome.results)],
+            [punishmentVerdictFlexMessage(scopeHash, outcome.periodLabel, outcome.results, outcome.periodStart)],
             retryKey,
           );
         } catch {
           // Best-effort follow-up push; verdict is already saved in DB.
         }
       });
+      return;
     }
+
+    if (action === "claim_done" && actorUserHash) {
+      const periodIso = params.get("period");
+      const pending = await getUserPendingPunishment(scopeHash, actorUserHash, periodIso);
+      if (!pending || !pending.punishmentText) {
+        if (!allowWithCooldown(`no_claim:${scopeHash}:${actorUserHash}`, 15_000)) return;
+        await timed("line reply", () => replyText(event.replyToken!, "Kamu tidak punya tunggakan hukuman yang perlu diverifikasi."));
+        return;
+      }
+      const punishmentText = pending.punishmentText;
+      if (!allowWithCooldown(`claim:${scopeHash}:${actorUserHash}:${pending.periodStart}`, 20_000)) return;
+      await timed("line reply", () =>
+        replyMessages(event.replyToken!, [
+          verifyPunishmentFlexMessage(pending.name, punishmentText, pending.periodStart, actorUserHash),
+        ]),
+      );
+      return;
+    }
+
+    if (action === "approve_done" && actorUserHash) {
+      const periodIso = params.get("period");
+      const targetUserHash = params.get("target");
+      if (!periodIso || !targetUserHash) return;
+
+      const [actorName, outcome] = await Promise.all([
+        resolveActorName(scopeHash, source, actorUserHash),
+        verifyPunishmentDone(scopeHash, periodIso, targetUserHash, actorUserHash),
+      ]);
+
+      if (!outcome.ok) {
+        if (outcome.reason === "self_verify") {
+          if (!allowWithCooldown(`self_verify:${scopeHash}:${actorUserHash}`, 15_000)) return;
+          await timed("line reply", () => replyText(event.replyToken!, "Hukuman harus disahkan oleh warga lain."));
+          return;
+        }
+        if (outcome.reason === "already_done") {
+          if (outcome.justDone) return;
+          if (!allowWithCooldown(`already_done:${scopeHash}:${periodIso}:${targetUserHash}`, 20_000)) return;
+          await timed("line reply", () => replyText(event.replyToken!, "Hukuman ini sudah disahkan sebelumnya."));
+          return;
+        }
+        return;
+      }
+
+      await timed("line reply", () =>
+        replyText(event.replyToken!, `Hukuman ${outcome.violatorName} disahkan lunas oleh ${actorName}.`),
+      );
+      return;
+    }
+
     return;
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Lock, RotateCw } from "lucide-react";
+import { Lock, RotateCw } from "lucide-react";
 import { TopNav } from "@/components/top-nav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -291,38 +291,6 @@ export function SpinWheelPage({
     }
   }
 
-  async function handleToggleStatus(record: ViolationRecord) {
-    const nextStatus = record.status === "done" ? "pending" : "done";
-    if (isDemo) {
-      setRecords((prev) =>
-        prev.map((item) =>
-          item.periodStart === record.periodStart &&
-          item.userHash === record.userHash
-            ? { ...item, status: nextStatus }
-            : item,
-        ),
-      );
-      return;
-    }
-
-    try {
-      const res = await fetch(`/api/group/violations${authQuery}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          periodStart: record.periodStart,
-          userHash: record.userHash,
-          status: nextStatus,
-        }),
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { records?: ViolationRecord[] };
-      if (data.records) setRecords(data.records);
-    } catch {
-      // Ignore transient failure
-    }
-  }
-
   return (
     <>
       <TopNav active="spin" authQuery={authQuery} showSpin={featureActive} />
@@ -532,8 +500,9 @@ export function SpinWheelPage({
                 </Badge>
               </div>
               <CardDescription>
-                Hanya menampilkan vonis yang sudah dijatuhkan lewat tombol
-                Berikan Hukuman.
+                Untuk melunasi hukuman, ketik{" "}
+                <span className="font-medium text-foreground">@Chatpol lunas</span>{" "}
+                di grup LINE agar disahkan oleh warga lain.
               </CardDescription>
             </CardHeader>
 
@@ -567,17 +536,6 @@ export function SpinWheelPage({
                         <p className="text-xs text-foreground/90">
                           {record.punishmentText}
                         </p>
-
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={isDone ? "ghost" : "outline"}
-                          onClick={() => handleToggleStatus(record)}
-                          className="h-9 self-end gap-1.5 text-xs"
-                        >
-                          <Check className="size-3.5" aria-hidden="true" />
-                          {isDone ? "Batalkan Lunas" : "Tandai Lunas"}
-                        </Button>
                       </li>
                     );
                   })}

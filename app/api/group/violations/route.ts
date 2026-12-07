@@ -60,7 +60,7 @@ export async function POST(request: Request) {
           await new Promise((resolve) => setTimeout(resolve, 2_500));
           await pushMessages(
             rawScopeId,
-            [punishmentVerdictFlexMessage(scopeHash, outcome.periodLabel, outcome.results)],
+            [punishmentVerdictFlexMessage(scopeHash, outcome.periodLabel, outcome.results, outcome.periodStart)],
             verdictRetryKey,
           ).catch(() => {});
         });
@@ -79,8 +79,8 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const access = authFromRequest(request);
-  if (!access.ok || !access.scopeHash) {
-    return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  if (!access.ok || !access.scopeHash || !access.isAdmin) {
+    return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
   }
   let body: { periodStart?: string; userHash?: string; status?: "pending" | "done" };
   try {

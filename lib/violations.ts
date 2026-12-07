@@ -217,7 +217,7 @@ export type SpinResultItem = {
 
 export type ExecuteSpinOutcome =
   | { ok: true; periodStart: string; periodLabel: string; spinToken: string; results: SpinResultItem[] }
-  | { ok: false; reason: "disabled" | "no_violators" | "already_spun" };
+  | { ok: false; reason: "disabled" | "no_violators" | "already_spun"; justSpun?: boolean };
 
 export async function executeWeeklyPunishmentSpin(
   scopeHash: string,
@@ -251,18 +251,19 @@ export async function executeWeeklyPunishmentSpin(
   const sql = db();
   const period = weeklyPeriodAt(periodDate);
   const weekPunished = await sql`
-    SELECT 1 FROM weekly_violations
+    SELECT max(assigned_at) AS latest_assigned_at
+    FROM weekly_violations
     WHERE scope_hash=${scopeHash}
       AND period_start >= ${period.start.toISOString()}
       AND period_start < ${period.endExclusive.toISOString()}
-      AND punishment_text IS NOT NULL
-    LIMIT 1`;
-  if (weekPunished.length > 0) {
-    return { ok: false, reason: "already_spun" };
+      AND punishment_text IS NOT NULL`;
+  if (weekPunished[0]?.latest_assigned_at) {
+    const assignedMs = toDate(weekPunished[0].latest_assigned_at).getTime();
+    return { ok: false, reason: "already_spun", justSpun: Date.now() - assignedMs < 30_000 };
   }
 
   const rows = await sql`
-    SELECT v.user_hash, p.display_name, v.punishment_text
+    SELECT v.user_hash, p.display_name, v.punishment_text, v.assigned_at
     FROM weekly_violations v
     JOIN participants p ON p.scope_hash=v.scope_hash AND p.user_hash=v.user_hash
     WHERE v.scope_hash=${scopeHash}
@@ -274,7 +275,10 @@ export async function executeWeeklyPunishmentSpin(
     return { ok: false, reason: "no_violators" };
   }
   if (rows.some((row) => row.punishment_text != null)) {
-    return { ok: false, reason: "already_spun" };
+    const recent = rows.some(
+      (row) => row.assigned_at && Date.now() - toDate(row.assigned_at).getTime() < 30_000,
+    );
+    return { ok: false, reason: "already_spun", justSpun: recent };
   }
 
   const results: SpinResultItem[] = rows.map((row) => ({
@@ -317,10 +321,100 @@ export async function executeWeeklyPunishmentSpin(
   const updated = txResults.slice(1);
   const anyUpdated = updated.some((res) => res.length > 0);
   if (!anyUpdated) {
-    return { ok: false, reason: "already_spun" };
+    return { ok: false, reason: "already_spun", justSpun: true };
   }
 
   return { ok: true, periodStart: periodStartIso, periodLabel, spinToken: String(Date.now()), results };
+}
+
+export async function getPendingPunishments(scopeHash: string, limit = 15): Promise<ViolationRecord[]> {
+  const all = await getViolationRecords(scopeHash, limit * 2);
+  return all.filter((r) => Boolean(r.punishmentText) && r.status === "pending").slice(0, limit);
+}
+
+export async function getUserPendingPunishment(
+  scopeHash: string,
+  userHash: string,
+  periodStartIso?: string | null,
+): Promise<ViolationRecord | null> {
+  const pending = await getPendingPunishments(scopeHash, 30);
+  if (periodStartIso) {
+    const targetMs = new Date(periodStartIso).getTime();
+    const matched = pending.find(
+      (r) =>
+        r.userHash === userHash &&
+        Math.abs(new Date(r.periodStart).getTime() - targetMs) <= 1_000,
+    );
+    if (matched) return matched;
+  }
+  return pending.find((r) => r.userHash === userHash) ?? null;
+}
+
+export type VerifyPunishmentOutcome =
+  | { ok: true; violatorName: string; punishmentText: string }
+  | { ok: false; reason: "self_verify" | "not_found" | "already_done"; justDone?: boolean };
+
+export async function verifyPunishmentDone(
+  scopeHash: string,
+  periodStartIso: string,
+  targetUserHash: string,
+  verifierUserHash: string,
+): Promise<VerifyPunishmentOutcome> {
+  if (targetUserHash === verifierUserHash) {
+    return { ok: false, reason: "self_verify" };
+  }
+  if (!hasDatabase()) {
+    return { ok: true, violatorName: "Warga", punishmentText: "Hukuman demo" };
+  }
+
+  const sql = db();
+  const lockKey = `verify:${scopeHash}:${periodStartIso}:${targetUserHash}`;
+  const txResults = await sql.transaction((tx) => [
+    tx`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`,
+    tx`
+      UPDATE weekly_violations
+      SET status='done',
+          completed_at=now()
+      WHERE scope_hash=${scopeHash}
+        AND period_start >= (${periodStartIso}::timestamptz - interval '1 second')
+        AND period_start <= (${periodStartIso}::timestamptz + interval '1 second')
+        AND user_hash=${targetUserHash}
+        AND punishment_text IS NOT NULL
+        AND status='pending'
+      RETURNING punishment_text`,
+  ]);
+
+  const updated = txResults[1];
+  if (updated.length > 0) {
+    const names = await sql`
+      SELECT display_name FROM participants
+      WHERE scope_hash=${scopeHash} AND user_hash=${targetUserHash}
+      LIMIT 1`;
+    return {
+      ok: true,
+      violatorName: names[0]?.display_name ? String(names[0].display_name) : "Warga",
+      punishmentText: String(updated[0].punishment_text),
+    };
+  }
+
+  const existing = await sql`
+    SELECT status, completed_at
+    FROM weekly_violations
+    WHERE scope_hash=${scopeHash}
+      AND period_start >= (${periodStartIso}::timestamptz - interval '1 second')
+      AND period_start <= (${periodStartIso}::timestamptz + interval '1 second')
+      AND user_hash=${targetUserHash}
+      AND punishment_text IS NOT NULL
+    LIMIT 1`;
+
+  if (!existing.length) {
+    return { ok: false, reason: "not_found" };
+  }
+  const justDone = Boolean(
+    existing[0].completed_at &&
+      Date.now() - toDate(existing[0].completed_at).getTime() < 30_000,
+  );
+  return { ok: false, reason: "already_done", justDone };
 }
 
 export async function isWeekAlreadySpun(

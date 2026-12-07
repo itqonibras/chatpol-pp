@@ -5,9 +5,9 @@ import { isValidAdminKey, signDashboardToken, verifyDashboardToken } from "../li
 import type { ComplianceSnapshot, MemberCompliance } from "../lib/compliance.ts";
 import { DEFAULT_GROUP_SETTINGS } from "../lib/group-settings.ts";
 import {
-  chatpolFlexMessage, chatpolMessage, helpFlexMessage, helpMessage, personalFlexMessage, personalMessage, punishmentProcessingMessage, punishmentVerdictFlexMessage, rankFlexMessage, rankMessage, reminderFlexMessage, repeatViolatorsFlexMessage, settingsFlexMessage, weeklyReportFlexMessage, weeklyReportMessage,
+  activePunishmentsFlexMessage, chatpolFlexMessage, chatpolMessage, helpFlexMessage, helpMessage, personalFlexMessage, personalMessage, punishmentProcessingMessage, punishmentVerdictFlexMessage, rankFlexMessage, rankMessage, reminderFlexMessage, repeatViolatorsFlexMessage, settingsFlexMessage, unknownCommandMessage, verifyPunishmentFlexMessage, weeklyReportFlexMessage, weeklyReportMessage,
 } from "../lib/messages.ts";
-import { DEMO_REPEAT_VIOLATORS } from "../lib/violations.ts";
+import { DEMO_REPEAT_VIOLATORS, DEMO_VIOLATION_RECORDS } from "../lib/violations.ts";
 import { weeklyPeriodAt } from "../lib/weekly.ts";
 
 const period=weeklyPeriodAt(new Date("2026-08-20T00:00:00Z"));
@@ -135,7 +135,10 @@ test("flex message !dev-chatpol, !dev-saya, !dev-rank, dan !dev-help valid",()=>
   assert.equal(settingsFlexMessage("scope",DEFAULT_GROUP_SETTINGS).type,"flex");
   assert.equal(reminderFlexMessage(snapshot()).type,"flex");
   assert.equal(punishmentProcessingMessage("Nibras"),"Nibras memutar hukuman, sedang diacak.");
-  assert.equal(punishmentVerdictFlexMessage("scope","17-23 Agu 2026",[{userHash:"u",name:"fauzan",punishmentText:"Traktir kopi"}]).type,"flex");
+  assert.equal(punishmentVerdictFlexMessage("scope","17-23 Agu 2026",[{userHash:"u",name:"fauzan",punishmentText:"Traktir kopi"}],"2026-08-16T17:00:00.000Z").type,"flex");
+  assert.equal(activePunishmentsFlexMessage("scope",DEMO_VIOLATION_RECORDS.filter((r)=>r.punishmentText && r.status==="pending")).type,"flex");
+  assert.equal(verifyPunishmentFlexMessage("Raka","Traktir kopi","2026-08-16T17:00:00.000Z","raka").type,"flex");
+  assert.match(unknownCommandMessage(),/@Chatpol help/);
 });
 
 test("signed dashboard token terkunci per grup, menolak manipulasi/expired, dan admin key valid",()=>{
