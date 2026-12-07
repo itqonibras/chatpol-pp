@@ -812,11 +812,82 @@ export function activePunishmentsFlexMessage(
   });
 }
 
+export function selectPunishmentToClaimFlexMessage(
+  violatorName: string,
+  pending: ViolationRecord[],
+): LineOutboundMessage {
+  const bodyContents: Array<Record<string, unknown>> = [
+    {
+      type: "text",
+      text: "Pilih hukuman yang sudah kamu selesaikan:",
+      size: "sm",
+      color: "#cbb4b9",
+      wrap: true,
+      margin: "md",
+    },
+    ...pending.slice(0, 5).map((item, index) => ({
+      type: "box",
+      layout: "vertical",
+      margin: "md",
+      spacing: "xs",
+      contents: [
+        {
+          type: "text",
+          text: `${index + 1}. ${item.periodLabel}`,
+          size: "sm",
+          weight: "bold",
+          color: "#e0b45a",
+          wrap: true,
+        },
+        {
+          type: "text",
+          text: item.punishmentText ?? "-",
+          size: "sm",
+          color: "#faf3ea",
+          wrap: true,
+        },
+        {
+          type: "box",
+          layout: "vertical",
+          margin: "sm",
+          backgroundColor: "#4a1824",
+          cornerRadius: "8px",
+          paddingAll: "8px",
+          action: {
+            type: "postback",
+            label: `Ajukan #${index + 1}`,
+            data: `action=claim_done&period=${encodeURIComponent(item.periodStart)}`,
+          },
+          contents: [
+            {
+              type: "text",
+              text: `Ajukan #${index + 1}`,
+              size: "sm",
+              weight: "bold",
+              color: "#faf3ea",
+              align: "center",
+            },
+          ],
+        },
+      ],
+    })),
+  ];
+
+  return buildFlexCard({
+    eyebrow: "PILIH HUKUMAN",
+    title: `${violatorName} (${pending.length} tunggakan)`,
+    altText: `Pilih hukuman yang mau diajukan lunas (${pending.length} tunggakan).`,
+    size: "kilo",
+    bodyContents,
+  });
+}
+
 export function verifyPunishmentFlexMessage(
   violatorName: string,
   punishmentText: string,
   periodStartIso: string,
   violatorUserHash: string,
+  periodLabel?: string,
 ): LineOutboundMessage {
   return buildFlexCard({
     eyebrow: "VERIFIKASI HUKUMAN",
@@ -824,7 +895,12 @@ export function verifyPunishmentFlexMessage(
     altText: `Verifikasi hukuman ${violatorName}: ${punishmentText}`,
     size: "kilo",
     bodyContents: [
-      flexSection("Hukuman", punishmentText, false, "md"),
+      flexSection(
+        periodLabel ? `Hukuman (${periodLabel})` : "Hukuman",
+        punishmentText,
+        false,
+        "md",
+      ),
       {
         type: "text",
         text: "Butuh 1 warga lain untuk mengesahkan.",

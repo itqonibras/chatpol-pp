@@ -15,6 +15,7 @@ import {
   punishmentVerdictFlexMessage,
   rankFlexMessage,
   repeatViolatorsFlexMessage,
+  selectPunishmentToClaimFlexMessage,
   settingsFlexMessage,
   unknownCommandMessage,
   verifyPunishmentFlexMessage,
@@ -28,6 +29,7 @@ import {
   getPendingPunishments,
   getRepeatViolators,
   getUserPendingPunishment,
+  getUserPendingPunishments,
   isWeekAlreadySpun,
   syncViolationsForPeriod,
   verifyPunishmentDone,
@@ -310,15 +312,26 @@ async function processCommand(
       await timed("line reply", () => replyMessages(event.replyToken!, [activePunishmentsFlexMessage(scopeHash, pending)]));
     }
     if (command === "!lunas") {
-      const pending = await getUserPendingPunishment(scopeHash, userHash);
-      if (!pending || !pending.punishmentText) {
+      const pendingList = await getUserPendingPunishments(scopeHash, userHash);
+      if (!pendingList.length) {
         await timed("line reply", () => replyText(event.replyToken!, "Kamu tidak punya tunggakan hukuman saat ini."));
         return;
       }
-      if (!allowWithCooldown(`claim:${scopeHash}:${userHash}:${pending.periodStart}`, 20_000)) return;
+      if (pendingList.length > 1) {
+        if (!allowWithCooldown(`claim_pick:${scopeHash}:${userHash}`, 15_000)) return;
+        await timed("line reply", () =>
+          replyMessages(event.replyToken!, [
+            selectPunishmentToClaimFlexMessage(pendingList[0].name, pendingList),
+          ]),
+        );
+        return;
+      }
+      const single = pendingList[0];
+      if (!single.punishmentText) return;
+      if (!allowWithCooldown(`claim:${scopeHash}:${userHash}:${single.periodStart}`, 20_000)) return;
       await timed("line reply", () =>
         replyMessages(event.replyToken!, [
-          verifyPunishmentFlexMessage(pending.name, pending.punishmentText!, pending.periodStart, userHash),
+          verifyPunishmentFlexMessage(single.name, single.punishmentText!, single.periodStart, userHash, single.periodLabel),
         ]),
       );
     }
@@ -445,6 +458,34 @@ async function processEvent(event: LineEvent) {
 
     if (action === "claim_done" && actorUserHash) {
       const periodIso = params.get("period");
+      if (!periodIso) {
+        const pendingList = await getUserPendingPunishments(scopeHash, actorUserHash);
+        if (!pendingList.length) {
+          if (!allowWithCooldown(`no_claim:${scopeHash}:${actorUserHash}`, 15_000)) return;
+          await timed("line reply", () => replyText(event.replyToken!, "Kamu tidak punya tunggakan hukuman yang perlu diverifikasi."));
+          return;
+        }
+        if (pendingList.length > 1) {
+          if (!allowWithCooldown(`claim_pick:${scopeHash}:${actorUserHash}`, 15_000)) return;
+          await timed("line reply", () =>
+            replyMessages(event.replyToken!, [
+              selectPunishmentToClaimFlexMessage(pendingList[0].name, pendingList),
+            ]),
+          );
+          return;
+        }
+        const single = pendingList[0];
+        if (!single.punishmentText) return;
+        const singleText = single.punishmentText;
+        if (!allowWithCooldown(`claim:${scopeHash}:${actorUserHash}:${single.periodStart}`, 20_000)) return;
+        await timed("line reply", () =>
+          replyMessages(event.replyToken!, [
+            verifyPunishmentFlexMessage(single.name, singleText, single.periodStart, actorUserHash, single.periodLabel),
+          ]),
+        );
+        return;
+      }
+
       const pending = await getUserPendingPunishment(scopeHash, actorUserHash, periodIso);
       if (!pending || !pending.punishmentText) {
         if (!allowWithCooldown(`no_claim:${scopeHash}:${actorUserHash}`, 15_000)) return;
@@ -455,7 +496,7 @@ async function processEvent(event: LineEvent) {
       if (!allowWithCooldown(`claim:${scopeHash}:${actorUserHash}:${pending.periodStart}`, 20_000)) return;
       await timed("line reply", () =>
         replyMessages(event.replyToken!, [
-          verifyPunishmentFlexMessage(pending.name, punishmentText, pending.periodStart, actorUserHash),
+          verifyPunishmentFlexMessage(pending.name, punishmentText, pending.periodStart, actorUserHash, pending.periodLabel),
         ]),
       );
       return;

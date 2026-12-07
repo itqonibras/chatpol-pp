@@ -332,6 +332,15 @@ export async function getPendingPunishments(scopeHash: string, limit = 15): Prom
   return all.filter((r) => Boolean(r.punishmentText) && r.status === "pending").slice(0, limit);
 }
 
+export async function getUserPendingPunishments(
+  scopeHash: string,
+  userHash: string,
+  limit = 5,
+): Promise<ViolationRecord[]> {
+  const pending = await getPendingPunishments(scopeHash, 30);
+  return pending.filter((r) => r.userHash === userHash).slice(0, limit);
+}
+
 export async function getUserPendingPunishment(
   scopeHash: string,
   userHash: string,

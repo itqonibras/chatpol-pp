@@ -5,7 +5,7 @@ import { isValidAdminKey, signDashboardToken, verifyDashboardToken } from "../li
 import type { ComplianceSnapshot, MemberCompliance } from "../lib/compliance.ts";
 import { DEFAULT_GROUP_SETTINGS } from "../lib/group-settings.ts";
 import {
-  activePunishmentsFlexMessage, chatpolFlexMessage, chatpolMessage, helpFlexMessage, helpMessage, personalFlexMessage, personalMessage, punishmentProcessingMessage, punishmentVerdictFlexMessage, rankFlexMessage, rankMessage, reminderFlexMessage, repeatViolatorsFlexMessage, settingsFlexMessage, unknownCommandMessage, verifyPunishmentFlexMessage, weeklyReportFlexMessage, weeklyReportMessage,
+  activePunishmentsFlexMessage, chatpolFlexMessage, chatpolMessage, helpFlexMessage, helpMessage, personalFlexMessage, personalMessage, punishmentProcessingMessage, punishmentVerdictFlexMessage, rankFlexMessage, rankMessage, reminderFlexMessage, repeatViolatorsFlexMessage, selectPunishmentToClaimFlexMessage, settingsFlexMessage, unknownCommandMessage, verifyPunishmentFlexMessage, weeklyReportFlexMessage, weeklyReportMessage,
 } from "../lib/messages.ts";
 import { DEMO_REPEAT_VIOLATORS, DEMO_VIOLATION_RECORDS } from "../lib/violations.ts";
 import { weeklyPeriodAt } from "../lib/weekly.ts";
@@ -141,7 +141,8 @@ test("flex message !dev-chatpol, !dev-saya, !dev-rank, dan !dev-help valid",()=>
   assert.equal(punishmentProcessingMessage("Nibras"),"Nibras memutar hukuman, sedang diacak.");
   assert.equal(punishmentVerdictFlexMessage("scope","17-23 Agu 2026",[{userHash:"u",name:"fauzan",punishmentText:"Traktir kopi"}],"2026-08-16T17:00:00.000Z").type,"flex");
   assert.equal(activePunishmentsFlexMessage("scope",DEMO_VIOLATION_RECORDS.filter((r)=>r.punishmentText && r.status==="pending")).type,"flex");
-  assert.equal(verifyPunishmentFlexMessage("Raka","Traktir kopi","2026-08-16T17:00:00.000Z","raka").type,"flex");
+  assert.equal(verifyPunishmentFlexMessage("Raka","Traktir kopi","2026-08-16T17:00:00.000Z","raka","17-23 Agu 2026").type,"flex");
+  assert.equal(selectPunishmentToClaimFlexMessage("Raka",DEMO_VIOLATION_RECORDS.filter((r)=>r.punishmentText)).type,"flex");
   assert.match(unknownCommandMessage(),/@Chatpol help/);
 });
 
