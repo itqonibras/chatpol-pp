@@ -483,8 +483,10 @@ export function personalFlexMessage(
   badge?: UserBadge,
   cacheBust?: string,
   pendingPunishment?: string | null,
+  safeStreak?: number | null,
 ): LineOutboundMessage {
-  const member = snapshot.members.find((item) => item.userHash === userHash);
+  const memberIndex = snapshot.members.findIndex((item) => item.userHash === userHash);
+  const member = memberIndex >= 0 ? snapshot.members[memberIndex] : undefined;
   const min = snapshot.weeklyMinimum ?? WEEKLY_MINIMUM;
 
   if (!member) {
@@ -510,29 +512,82 @@ export function personalFlexMessage(
     ? badgeImageUrl(snapshot.scopeHash, userHash, member.name, badge, cacheBust)
     : null;
 
-  const bodyContents: Array<Record<string, unknown>> = [
+  const bodyContents: Array<Record<string, unknown>> = [];
+
+  if (badge?.reason) {
+    bodyContents.push({
+      type: "text",
+      text: badge.reason,
+      size: "sm",
+      color: "#cbb4b9",
+      wrap: true,
+      margin: "sm",
+    });
+  }
+
+  const metricCols: Array<Record<string, unknown>> = [
     {
       type: "box",
       layout: "vertical",
-      margin: "md",
-      spacing: "xs",
+      flex: 1,
       contents: [
         { type: "text", text: "Status", size: "sm", color: "#cbb4b9" },
         {
           type: "text",
           text:
             snapshot.complianceEnabled === false
-              ? "Mode bebas (target nonaktif)."
+              ? "Bebas"
               : isSafe
-                ? "Aman."
-                : "Belum aman.",
+                ? "Aman"
+                : "Belum",
           size: "sm",
           weight: "bold",
           color: isSafe ? "#7cc99a" : "#e89b6c",
         },
       ],
     },
+    {
+      type: "box",
+      layout: "vertical",
+      flex: 1,
+      contents: [
+        { type: "text", text: "Peringkat", size: "sm", color: "#cbb4b9" },
+        {
+          type: "text",
+          text: `#${memberIndex + 1}/${snapshot.members.length}`,
+          size: "sm",
+          weight: "bold",
+          color: "#faf3ea",
+        },
+      ],
+    },
   ];
+
+  if (snapshot.complianceEnabled !== false && typeof safeStreak === "number") {
+    metricCols.push({
+      type: "box",
+      layout: "vertical",
+      flex: 1,
+      contents: [
+        { type: "text", text: "Streak", size: "sm", color: "#cbb4b9" },
+        {
+          type: "text",
+          text: `${safeStreak} mgg`,
+          size: "sm",
+          weight: "bold",
+          color: safeStreak > 0 ? "#e0b45a" : "#cbb4b9",
+        },
+      ],
+    });
+  }
+
+  bodyContents.push({
+    type: "box",
+    layout: "horizontal",
+    margin: "md",
+    spacing: "sm",
+    contents: metricCols,
+  });
 
   if (pendingPunishment) {
     bodyContents.push(

@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { db, isDatabaseTimeout } from "@/lib/db";
 import { lineFailureCode, profileInfo, pushMessages, replyMessages, replyText, scopeName, type LineSource } from "@/lib/line";
-import { badgeByIndex, getUserBadge } from "@/lib/badges";
+import { badgeByIndex, getUserBadge, getUserSafeStreak } from "@/lib/badges";
 import { getCompliance } from "@/lib/compliance";
 import { classifyMessage, type ChatpolCommand, type LineMentionee } from "@/lib/commands";
 import { lineRetryUuid, messageEventKey } from "@/lib/idempotency";
@@ -267,22 +267,34 @@ async function processCommand(
       if (command === "!saya") {
         const member = snapshot.members.find((item) => item.userHash === userHash);
         const isSafe = snapshot.complianceEnabled === false || (member ? member.count >= snapshot.weeklyMinimum : false);
-        const [badge, pendingPunishment] = await Promise.all([
+        const [badge, pendingPunishment, safeStreak] = await Promise.all([
           member
             ? timed("db user badge", () => getUserBadge(scopeHash, userHash, isSafe)).catch(() => undefined)
             : Promise.resolve(undefined),
           getUserPendingPunishment(scopeHash, userHash).catch(() => null),
+          member && snapshot.complianceEnabled !== false
+            ? getUserSafeStreak(scopeHash, userHash, snapshot.weeklyMinimum, isSafe).catch(() => null)
+            : Promise.resolve(null),
         ]);
         await timed("line reply", () =>
           replyMessages(event.replyToken!, [
-            personalFlexMessage(snapshot, userHash, badge, String(Date.now()), pendingPunishment?.punishmentText ?? null),
+            personalFlexMessage(
+              snapshot,
+              userHash,
+              badge,
+              String(Date.now()),
+              pendingPunishment?.punishmentText ?? null,
+              safeStreak,
+            ),
           ]),
         );
       }
       if (command === "!dev-saya") {
         const badge = badgeByIndex(devBadgeIndex ?? 1);
         await timed("line reply", () =>
-          replyMessages(event.replyToken!, [personalFlexMessage(snapshot, userHash, badge, String(Date.now()))]),
+          replyMessages(event.replyToken!, [
+            personalFlexMessage(snapshot, userHash, badge, String(Date.now()), null, 3),
+          ]),
         );
       }
       if (command === "!rank" || command === "!bubble") await timed("line reply", () => replyMessages(event.replyToken!, [rankFlexMessage(snapshot)]));

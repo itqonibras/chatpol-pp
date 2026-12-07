@@ -1,4 +1,5 @@
 import { db, hasDatabase } from "@/lib/db";
+import { previousWeeklyPeriod, weeklyPeriodAt } from "@/lib/weekly";
 
 export type BadgeKey =
   | "raja-panggung"
@@ -17,25 +18,27 @@ export type UserBadge = {
   title: string;
   accentColor: string;
   pedestalBg: string;
+  reason?: string;
 };
 
 export const BADGE_CATALOG: readonly UserBadge[] = [
-  { key: "raja-panggung", title: "Raja Panggung", accentColor: "#E0B45A", pedestalBg: "#4a3414" },
-  { key: "langganan-sidang", title: "Langganan Sidang", accentColor: "#E89B6C", pedestalBg: "#3d1b18" },
-  { key: "hantu-grup", title: "Hantu Grup", accentColor: "#C8CDD3", pedestalBg: "#22141a" },
-  { key: "kalong", title: "Kalong", accentColor: "#E0B45A", pedestalBg: "#2c1622" },
-  { key: "anak-pagi", title: "Anak Pagi", accentColor: "#F5C76B", pedestalBg: "#3b2816" },
-  { key: "kolektor-stiker", title: "Kolektor Stiker", accentColor: "#E59866", pedestalBg: "#361a18" },
-  { key: "tukang-pap", title: "Tukang Pap", accentColor: "#E07A8C", pedestalBg: "#331720" },
-  { key: "pejuang-deadline", title: "Pejuang Deadline", accentColor: "#E89B6C", pedestalBg: "#381c16" },
-  { key: "warga-teladan", title: "Warga Teladan", accentColor: "#7CC99A", pedestalBg: "#1d2b22" },
-  { key: "warga-santai", title: "Warga Santai", accentColor: "#9EC5D6", pedestalBg: "#1d2530" },
+  { key: "raja-panggung", title: "Raja Panggung", accentColor: "#E0B45A", pedestalBg: "#4a3414", reason: "Paling aktif di grup dalam 30 hari terakhir." },
+  { key: "langganan-sidang", title: "Langganan Sidang", accentColor: "#E89B6C", pedestalBg: "#3d1b18", reason: "Sering melanggar batas minimal mingguan." },
+  { key: "hantu-grup", title: "Hantu Grup", accentColor: "#C8CDD3", pedestalBg: "#22141a", reason: "Jarang muncul dalam 30 hari terakhir." },
+  { key: "kalong", title: "Kalong", accentColor: "#E0B45A", pedestalBg: "#2c1622", reason: "Dominan aktif di jam 00.00-05.00 WIB." },
+  { key: "anak-pagi", title: "Anak Pagi", accentColor: "#F5C76B", pedestalBg: "#3b2816", reason: "Dominan aktif di jam 05.00-09.59 WIB." },
+  { key: "kolektor-stiker", title: "Kolektor Stiker", accentColor: "#E59866", pedestalBg: "#361a18", reason: "Banyak berkomunikasi pakai stiker." },
+  { key: "tukang-pap", title: "Tukang Pap", accentColor: "#E07A8C", pedestalBg: "#331720", reason: "Sering kirim foto atau video di grup." },
+  { key: "pejuang-deadline", title: "Pejuang Deadline", accentColor: "#E89B6C", pedestalBg: "#381c16", reason: "Banyak kirim pesan di hari Minggu." },
+  { key: "warga-teladan", title: "Warga Teladan", accentColor: "#7CC99A", pedestalBg: "#1d2b22", reason: "Aktif dan memenuhi target minggu ini." },
+  { key: "warga-santai", title: "Warga Santai", accentColor: "#9EC5D6", pedestalBg: "#1d2530", reason: "Aktif secukupnya, belum mencapai target minggu ini." },
 ] as const;
 
 const BY_KEY = new Map<BadgeKey, UserBadge>(BADGE_CATALOG.map((b) => [b.key, b]));
 
-export function badgeByKey(key: BadgeKey): UserBadge {
-  return BY_KEY.get(key) ?? BADGE_CATALOG[8];
+export function badgeByKey(key: BadgeKey, reason?: string): UserBadge {
+  const base = BY_KEY.get(key) ?? BADGE_CATALOG[8];
+  return reason ? { ...base, reason } : base;
 }
 
 export function badgeByIndex(oneBasedIndex: number): UserBadge {
@@ -90,14 +93,72 @@ export async function getUserBadge(
   const isTop1 =
     topRows[0] && String(topRows[0].user_hash) === userHash && Number(topRows[0].total) >= 10;
 
-  if (isTop1) return badgeByKey("raja-panggung");
-  if (violations >= 2) return badgeByKey("langganan-sidang");
-  if (total <= 3) return badgeByKey("hantu-grup");
-  if (total >= 5 && nightCount / total >= 0.3) return badgeByKey("kalong");
-  if (total >= 5 && morningCount / total >= 0.35) return badgeByKey("anak-pagi");
-  if (total >= 5 && stickerCount / total >= 0.35) return badgeByKey("kolektor-stiker");
-  if (total >= 5 && mediaCount / total >= 0.25) return badgeByKey("tukang-pap");
-  if (total >= 5 && sundayCount / total >= 0.35) return badgeByKey("pejuang-deadline");
-  if (isSafeThisWeek) return badgeByKey("warga-teladan");
+  if (isTop1) {
+    return badgeByKey("raja-panggung", `Top #1 grup (${total} pesan dalam 30 hari).`);
+  }
+  if (violations >= 2) {
+    return badgeByKey("langganan-sidang", `Tercatat ${violations}x melanggar batas mingguan.`);
+  }
+  if (total <= 3) {
+    return badgeByKey("hantu-grup", `Hanya ${total} pesan dalam 30 hari terakhir.`);
+  }
+  if (total >= 5 && nightCount / total >= 0.3) {
+    return badgeByKey("kalong", `${Math.round((nightCount / total) * 100)}% pesanmu dikirim jam 00.00-05.00 WIB.`);
+  }
+  if (total >= 5 && morningCount / total >= 0.35) {
+    return badgeByKey("anak-pagi", `${Math.round((morningCount / total) * 100)}% pesanmu dikirim jam 05.00-09.59 WIB.`);
+  }
+  if (total >= 5 && stickerCount / total >= 0.35) {
+    return badgeByKey("kolektor-stiker", `${Math.round((stickerCount / total) * 100)}% pesanmu berupa stiker.`);
+  }
+  if (total >= 5 && mediaCount / total >= 0.25) {
+    return badgeByKey("tukang-pap", `${Math.round((mediaCount / total) * 100)}% pesanmu berupa foto atau video.`);
+  }
+  if (total >= 5 && sundayCount / total >= 0.35) {
+    return badgeByKey("pejuang-deadline", `${Math.round((sundayCount / total) * 100)}% pesanmu dikirim di hari Minggu.`);
+  }
+  if (isSafeThisWeek) {
+    return badgeByKey("warga-teladan");
+  }
   return badgeByKey("warga-santai");
+}
+
+export async function getUserSafeStreak(
+  scopeHash: string,
+  userHash: string,
+  weeklyMinimum: number,
+  isSafeThisWeek: boolean,
+  maxWeeks = 16,
+): Promise<number> {
+  if (!hasDatabase()) return isSafeThisWeek ? 3 : 0;
+
+  const now = new Date();
+  const current = weeklyPeriodAt(now);
+  const lookbackStart = new Date(current.start.getTime() - maxWeeks * 7 * 86_400_000);
+  const sql = db();
+
+  const rows = await sql`
+    SELECT
+      to_char(date_trunc('week', occurred_at AT TIME ZONE 'Asia/Jakarta'), 'YYYY-MM-DD') AS week_key,
+      count(*)::int AS msg_count
+    FROM message_events
+    WHERE scope_hash=${scopeHash}
+      AND user_hash=${userHash}
+      AND NOT is_unsent
+      AND occurred_at >= ${lookbackStart.toISOString()}
+      AND occurred_at < ${current.start.toISOString()}
+    GROUP BY 1`;
+
+  const countsByWeek = new Map(rows.map((r) => [String(r.week_key), Number(r.msg_count)]));
+  let streak = isSafeThisWeek ? 1 : 0;
+  let cursor = previousWeeklyPeriod(now);
+
+  for (let i = 0; i < maxWeeks; i++) {
+    const count = countsByWeek.get(cursor.key) ?? 0;
+    if (count < weeklyMinimum) break;
+    streak++;
+    cursor = previousWeeklyPeriod(cursor.start);
+  }
+
+  return streak;
 }
